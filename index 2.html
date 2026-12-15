@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="双语笔记本" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#f59e0b" />
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23f59e0b'/%3E%3Ctext x='90' y='112' font-size='76' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23f59e0b'/%3E%3Ctext x='90' y='112' font-size='76' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E" />
+  <title>双语记忆笔记本 · 艾宾浩斯间隔复习</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: #f6f5f1;
+      color: #1c1917;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d6d3d1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a8a29e;
+    }
+
+    /* Masking curtain effect */
+    .mask-curtain {
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(245, 245, 244, 0.94),
+        rgba(245, 245, 244, 0.94) 12px,
+        rgba(231, 229, 228, 0.94) 12px,
+        rgba(231, 229, 228, 0.94) 24px
+      );
+    }
+
+    .textarea-memo {
+      resize: none;
+      line-height: 1.75;
+    }
+    .textarea-memo:focus {
+      outline: none;
+    }
+
+    @keyframes pulse-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    .animate-pulse-soft {
+      animation: pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- Top Header -->
+  <header class="h-14 shrink-0 bg-white border-b border-stone-200 px-4 flex items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="mobileMenuBtn" type="button" class="md:hidden p-2 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors" aria-label="切换笔记列表">
+        <i data-lucide="panel-left" class="w-5 h-5"></i>
+      </button>
+      <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-sm shrink-0">
+        <i data-lucide="book-open-check" class="w-4 h-4"></i>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-semibold text-stone-900 truncate">双语记忆笔记本</h1>
+      </div>
+      <span id="dueHeaderBadge" class="hidden items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+        <span id="dueHeaderText">0 条待复习</span>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="syncBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-stone-700 bg-stone-100 hover:bg-stone-200 transition-colors" title="配置手机与电脑多端云同步">
+        <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-stone-400"></span>
+        <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+        <span id="syncBtnText" class="hidden sm:inline">云同步</span>
+      </button>
+      <button id="installPhoneBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors" title="将应用装入手机主屏幕并配置每2小时提醒">
+        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+        <span>装入手机</span>
+      </button>
+      <button id="notifyPermBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-stone-600 bg-stone-100 hover:bg-stone-200 transition-colors" title="开启复习提醒通知">
+        <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+        <span id="notifyPermText" class="hidden sm:inline">开启系统提醒</span>
+      </button>
+      <button id="newNoteHeaderBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-stone-900 text-white hover:bg-stone-800 transition-colors shadow-sm">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>新建笔记</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Two-Column Workspace -->
+  <div class="flex-1 flex min-h-0 relative">
+
+    <!-- Left Column: Chronological Notes Sidebar -->
+    <aside id="sidebar" class="w-full md:w-80 lg:w-96 shrink-0 bg-[#fbfaf7] border-r border-stone-200 flex flex-col min-h-0 absolute md:static inset-0 z-10 transition-transform duration-200 md:translate-x-0">
+      <!-- Sidebar Controls -->
+      <div class="p-3 border-b border-stone-200/80 space-y-2.5 bg-white/60">
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="searchInput" type="text" placeholder="搜索外语、母语或标题..." class="w-full pl-9 pr-3 py-1.5 text-sm bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all" />
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center bg-stone-100 p-0.5 rounded-lg text-xs font-medium">
+            <button id="filterAllBtn" type="button" class="px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all">全部 (<span id="countAll">0</span>)</button>
+            <button id="filterDueBtn" type="button" class="px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all flex items-center gap-1">
+              <span>待复习</span>
+              <span id="countDue" class="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[11px] font-semibold">0</span>
+            </button>
+          </div>
+
+          <button id="sortOrderBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-200/60 transition-colors" title="切换时间排序">
+            <i data-lucide="arrow-down-up" class="w-3.5 h-3.5"></i>
+            <span id="sortOrderText">最新优先</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Chronological Note List -->
+      <div id="noteList" class="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <!-- Rendered by JS -->
+      </div>
+
+      <!-- Sidebar Footer Info -->
+      <div class="px-3 py-2 border-t border-stone-200/80 bg-white/50 text-[11px] text-stone-500 flex items-center justify-between">
+        <span>复习节点：10分 · 1/3/7/14/30/60/90天</span>
+        <span id="liveClock" class="tabular-nums font-medium text-stone-600"></span>
+      </div>
+    </aside>
+
+    <!-- Right Column: Memo Editor & Bilingual Review Area -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#f6f5f1]">
+
+      <!-- Due Review Alert Banner (shows when selected note has due review OR another note is due) -->
+      <div id="reviewAlertBanner" class="hidden shrink-0 px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs sm:text-sm text-amber-900 min-w-0">
+          <i data-lucide="alarm-clock" class="w-4 h-4 text-amber-600 shrink-0"></i>
+          <div class="min-w-0">
+            <span id="reviewAlertText">当前笔记已到达复习时间点！</span>
+            <span id="repeatReminderHint" class="block sm:inline sm:ml-2 text-[11px] text-amber-700/90 font-medium"></span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="completeReviewBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-sm">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+            <span>完成本次复习</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Editor Toolbar -->
+      <div class="shrink-0 bg-white border-b border-stone-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <!-- Left: Title & Language Tag -->
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <select id="langSelect" class="text-xs font-medium bg-stone-100 border border-stone-200 rounded-lg px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 shrink-0" aria-label="外语语种">
+            <option value="英语">英语 EN</option>
+            <option value="日语">日语 JP</option>
+            <option value="韩语">韩语 KR</option>
+            <option value="法语">法语 FR</option>
+            <option value="德语">德语 DE</option>
+            <option value="西班牙语">西班牙语 ES</option>
+            <option value="其他外语">其他外语</option>
+          </select>
+          <input id="noteTitleInput" type="text" placeholder="笔记主题 / 标题（可选，默认提取首行）" class="min-w-0 flex-1 text-sm font-medium text-stone-900 placeholder:text-stone-400 bg-transparent border-none focus:outline-none" />
+        </div>
+
+        <!-- Right: Masking Controls & Save/Delete -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <!-- Mask Controls -->
+          <div class="inline-flex items-center bg-stone-100 p-0.5 rounded-lg border border-stone-200/70">
+            <button id="maskLeftBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 hover:text-stone-900 transition-all" title="遮盖左侧外语区域，看母语回忆外语">
+              <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+              <span>遮盖外语</span>
+            </button>
+            <button id="maskRightBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 hover:text-stone-900 transition-all" title="遮盖右侧母语区域，看外语回忆母语">
+              <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+              <span>遮盖母语</span>
+            </button>
+            <button id="maskNoneBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white text-stone-900 shadow-sm transition-all" title="显示全部内容">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">全部显示</span>
+            </button>
+          </div>
+
+          <div class="h-5 w-px bg-stone-200 mx-0.5 hidden sm:block"></div>
+
+          <button id="saveNoteBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors shadow-sm">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span id="saveNoteBtnText">保存笔记</span>
+          </button>
+
+          <button id="deleteNoteBtn" type="button" class="hidden p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors" title="删除笔记">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Review Timeline Strip (Visible for saved notes) -->
+      <div id="timelineStrip" class="hidden shrink-0 bg-[#faf9f6] border-b border-stone-200 px-4 py-2">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="text-[11px] font-medium text-stone-500 flex items-center gap-1.5">
+            <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-stone-400"></i>
+            <span>保存时间：<span id="savedTimeDisplay" class="text-stone-700 font-semibold"></span></span>
+          </div>
+          <div id="nextReviewDisplay" class="text-[11px] font-medium text-stone-500"></div>
+        </div>
+        <div id="milestonePills" class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <!-- Rendered by JS -->
+        </div>
+      </div>
+
+      <!-- Split Bilingual Memo Area -->
+      <div class="flex-1 p-3 sm:p-4 min-h-0 overflow-y-auto md:overflow-hidden">
+        <div class="h-full min-h-[420px] grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+
+          <!-- Left Pane: Foreign Language -->
+          <section class="relative bg-white rounded-xl border border-stone-200/90 shadow-sm flex flex-col min-h-[220px] md:min-h-0 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/60 shrink-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                <h2 class="text-xs font-semibold tracking-wide text-stone-700">外语填写区</h2>
+                <span id="foreignLangBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">英语</span>
+              </div>
+              <span id="foreignCharCount" class="text-[11px] text-stone-400 tabular-nums">0 字</span>
+            </div>
+
+            <div class="relative flex-1 flex flex-col min-h-0">
+              <textarea id="foreignTextarea" placeholder="在这里输入外语单词、例句、语法点或对话..." class="textarea-memo w-full h-full p-4 text-sm sm:text-[15px] text-stone-800 placeholder:text-stone-400 bg-transparent"></textarea>
+
+              <!-- Mask Overlay for Left (Foreign) -->
+              <div id="foreignMaskOverlay" class="hidden mask-curtain absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center select-none">
+                <div class="w-11 h-11 rounded-full bg-white shadow-sm border border-stone-200 flex items-center justify-center mb-3 text-indigo-600">
+                  <i data-lucide="eye-off" class="w-5 h-5"></i>
+                </div>
+                <p class="text-sm font-semibold text-stone-800 mb-1">外语区已遮盖</p>
+                <p class="text-xs text-stone-500 mb-4 max-w-[220px]">看着右侧母语释义，尝试在脑中回想或默写对应的外语表达</p>
+                <div class="flex items-center gap-2">
+                  <button id="peekForeignBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 shadow-sm transition-colors">
+                    按住/点击偷看
+                  </button>
+                  <button id="unmaskForeignBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-colors">
+                    取消遮盖
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Pane: Native Language -->
+          <section class="relative bg-white rounded-xl border border-stone-200/90 shadow-sm flex flex-col min-h-[220px] md:min-h-0 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/60 shrink-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <h2 class="text-xs font-semibold tracking-wide text-stone-700">母语记录区</h2>
+                <span class="text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">中文释义 / 笔记</span>
+              </div>
+              <span id="nativeCharCount" class="text-[11px] text-stone-400 tabular-nums">0 字</span>
+            </div>
+
+            <div class="relative flex-1 flex flex-col min-h-0">
+              <textarea id="nativeTextarea" placeholder="在这里记录母语翻译、词义辨析、记忆技巧或使用场景..." class="textarea-memo w-full h-full p-4 text-sm sm:text-[15px] text-stone-800 placeholder:text-stone-400 bg-transparent"></textarea>
+
+              <!-- Mask Overlay for Right (Native) -->
+              <div id="nativeMaskOverlay" class="hidden mask-curtain absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center select-none">
+                <div class="w-11 h-11 rounded-full bg-white shadow-sm border border-stone-200 flex items-center justify-center mb-3 text-amber-600">
+                  <i data-lucide="eye-off" class="w-5 h-5"></i>
+                </div>
+                <p class="text-sm font-semibold text-stone-800 mb-1">母语区已遮盖</p>
+                <p class="text-xs text-stone-500 mb-4 max-w-[220px]">看着左侧外语内容，回想它的母语含义与用法细节</p>
+                <div class="flex items-center gap-2">
+                  <button id="peekNativeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 shadow-sm transition-colors">
+                    按住/点击偷看
+                  </button>
+                  <button id="unmaskNativeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-colors">
+                    取消遮盖
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="deleteModal" class="hidden fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-sm w-full p-5">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-9 h-9 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-sm font-semibold text-stone-900">确认删除笔记？</h3>
+          <p class="text-xs text-stone-500">删除后无法恢复，复习提醒也将一并取消。</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 mt-4">
+        <button id="cancelDeleteBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-100 transition-colors">取消</button>
+        <button id="confirmDeleteBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync Modal (Mobile & Desktop Sync) -->
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-stone-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-stone-900">手机 &amp; 电脑多端同步</h3>
+            <p class="text-xs text-stone-500">通过 GitHub 私有 Gist 自动同步，或导入/导出备份</p>
+          </div>
+        </div>
+        <button id="closeSyncModalBtn" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors" aria-label="关闭">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Status Bar -->
+      <div id="syncModalStatusBox" class="p-3 rounded-xl bg-stone-50 border border-stone-200/80 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="syncModalDot" class="w-2 h-2 rounded-full bg-stone-400 shrink-0"></span>
+          <span id="syncModalStatusText" class="text-stone-600 truncate">尚未连接云同步（当前仅保存在本机）</span>
+        </div>
+        <span id="lastSyncTimeText" class="text-[11px] text-stone-400 shrink-0 tabular-nums"></span>
+      </div>
+
+      <!-- GitHub Gist Sync Form -->
+      <div class="space-y-3 p-3.5 rounded-xl border border-stone-200 bg-white">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-stone-800">方式一：GitHub 私有云同步（推荐）</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">免费 · 多端实时</span>
+        </div>
+
+        <div class="space-y-1">
+          <label for="syncTokenInput" class="block text-[11px] font-medium text-stone-600">GitHub Token（只需勾选 <code class="px-1 py-0.5 bg-stone-100 rounded text-stone-800">gist</code> 权限）</label>
+          <div class="relative">
+            <input id="syncTokenInput" type="password" placeholder="粘贴 ghp_... 或 github_pat_..." class="w-full pr-14 pl-3 py-1.5 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <button id="toggleTokenVisBtn" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-stone-500 hover:text-stone-800 px-1.5 py-0.5">显示</button>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label for="syncGistIdInput" class="block text-[11px] font-medium text-stone-600">Gist ID（留空将自动查找或创建，第二台设备会自动匹配）</label>
+          <input id="syncGistIdInput" type="text" placeholder="自动识别（无需手动填写）" class="w-full px-3 py-1.5 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <span class="text-xs text-stone-700">保存或复习后自动同步到云端</span>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="autoSyncToggle" type="checkbox" class="sr-only peer" checked />
+            <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2 pt-1">
+          <button id="syncNowBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>连接并立即同步</span>
+          </button>
+          <button id="disconnectSyncBtn" type="button" class="hidden px-3 py-2 rounded-lg text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">
+            断开
+          </button>
+        </div>
+
+        <details class="text-[11px] text-stone-500 pt-1">
+          <summary class="cursor-pointer font-medium text-stone-700 hover:text-indigo-600">如何 30 秒获取 GitHub Token？</summary>
+          <ol class="mt-1.5 space-y-1 list-decimal list-inside leading-relaxed text-stone-600">
+            <li>打开 <span class="font-medium text-stone-800">github.com/settings/tokens/new</span></li>
+            <li>Note 随便填（如 <code class="bg-stone-100 px-1 rounded">notebook</code>），Expiration 选 <span class="font-medium">No expiration</span></li>
+            <li>下面权限只勾选 <span class="font-medium text-stone-800">gist</span> 一项，点底部绿色生成按钮</li>
+            <li>复制生成的 Token，分别粘贴到电脑和手机的这里即可双向同步</li>
+          </ol>
+        </details>
+      </div>
+
+      <!-- Offline JSON Backup -->
+      <div class="space-y-2.5 p-3.5 rounded-xl border border-stone-200 bg-stone-50/60">
+        <p class="text-xs font-semibold text-stone-800">方式二：文件导入 / 导出（免 Token 临时同步）</p>
+        <div class="flex items-center gap-2">
+          <button id="exportJsonBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition-colors">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>导出备份 (.json)</span>
+          </button>
+          <label class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>导入并合并</span>
+            <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install on Phone & 2-Hour Reminder Modal -->
+  <div id="installModal" class="hidden fixed inset-0 z-50 bg-stone-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="smartphone" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-stone-900">装入手机 &amp; 遗忘每2小时提醒</h3>
+            <p class="text-xs text-stone-500">添加到手机主屏幕，像独立 App 一样使用</p>
+          </div>
+        </div>
+        <button id="closeInstallModalBtn" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors" aria-label="关闭">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- 2-Hour Repeat Notification Settings -->
+      <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold text-stone-800">忘记复习时每 2 小时重复通知</p>
+            <p class="text-[11px] text-stone-500">到达复习节点后若未点击“完成复习”，每 2 小时提醒一次</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="repeatToggle" type="checkbox" class="sr-only peer" checked />
+            <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-2 border-t border-stone-200/70">
+          <div>
+            <p class="text-xs font-semibold text-stone-800">提醒提示音</p>
+            <p class="text-[11px] text-stone-500">触发提醒时播放轻柔提示音</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="soundToggle" type="checkbox" class="sr-only peer" checked />
+            <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+          </label>
+        </div>
+
+        <div class="pt-1 flex items-center gap-2">
+          <button id="testNotifyBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition-colors">
+            <i data-lucide="bell-ring" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>立即测试通知</span>
+          </button>
+          <button id="downloadHtmlBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800 transition-colors">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>下载独立 HTML</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Phone Installation Steps -->
+      <div class="space-y-2.5 text-xs text-stone-600">
+        <div class="p-3 rounded-xl border border-stone-200 space-y-1">
+          <p class="font-semibold text-stone-800">iPhone (Safari 浏览器)</p>
+          <p>1. 用 Safari 打开本页面或托管后的 HTTPS 网址。</p>
+          <p>2. 点击底部工具栏的 <span class="font-medium text-stone-800">分享图标</span> → 选择 <span class="font-medium text-stone-800">“添加到主屏幕”</span>。</p>
+        </div>
+        <div class="p-3 rounded-xl border border-stone-200 space-y-1">
+          <p class="font-semibold text-stone-800">Android (Chrome / Edge 浏览器)</p>
+          <p>1. 点击右上角菜单 <span class="font-medium text-stone-800">⋮</span> → 选择 <span class="font-medium text-stone-800">“添加到主屏幕”</span> 或 <span class="font-medium text-stone-800">“安装应用”</span>。</p>
+        </div>
+        <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg p-2.5 leading-relaxed">
+          提示：请点击顶部“开启系统提醒”授权通知权限。保持应用在后台标签页打开时，每 2 小时会自动触发提醒；如果手机系统彻底杀掉浏览器后台进程，需将其部署到 HTTPS 网站并配合推送服务才能在完全关闭后唤醒。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'bilingual_ebbinghaus_notes_v1';
+      const SETTINGS_KEY = 'bilingual_ebbinghaus_settings_v1';
+      const SYNC_KEY = 'bilingual_ebbinghaus_sync_v1';
+      const SYNC_FILENAME = 'bilingual-notebook-sync.json';
+      const REPEAT_REMINDER_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+      // Exact Spaced Repetition Intervals requested:
+      // 10分钟, 1天, 3天, 7天, 14天, 30天, 60天, 90天
+      const REVIEW_STAGES = [
+        { key: '10m', label: '10分钟', ms: 10 * 60 * 1000 },
+        { key: '1d',  label: '1天',    ms: 1 * 24 * 60 * 60 * 1000 },
+        { key: '3d',  label: '3天',    ms: 3 * 24 * 60 * 60 * 1000 },
+        { key: '7d',  label: '7天',    ms: 7 * 24 * 60 * 60 * 1000 },
+        { key: '14d', label: '14天',   ms: 14 * 24 * 60 * 60 * 1000 },
+        { key: '30d', label: '30天',   ms: 30 * 24 * 60 * 60 * 1000 },
+        { key: '60d', label: '60天',   ms: 60 * 24 * 60 * 60 * 1000 },
+        { key: '90d', label: '90天',   ms: 90 * 24 * 60 * 60 * 1000 }
+      ];
+
+      // App State
+      let notes = [];
+      let activeNoteId = null; // null means creating a brand new note
+      let filterMode = 'all'; // 'all' | 'due'
+      let sortOrder = 'desc'; // 'desc' (newest first) | 'asc' (oldest first)
+      let searchQuery = '';
+      let maskMode = 'none'; // 'none' | 'left' | 'right'
+      let notifiedKeys = new Set();
+      let settings = { repeatOverdueEnabled: true, soundEnabled: true };
+      let syncConfig = { token: '', gistId: '', autoSync: true, lastSyncAt: null, deletedNotes: {} };
+      let isSyncing = false;
+
+      // DOM Elements
+      const sidebar = document.getElementById('sidebar');
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const searchInput = document.getElementById('searchInput');
+      const filterAllBtn = document.getElementById('filterAllBtn');
+      const filterDueBtn = document.getElementById('filterDueBtn');
+      const countAll = document.getElementById('countAll');
+      const countDue = document.getElementById('countDue');
+      const sortOrderBtn = document.getElementById('sortOrderBtn');
+      const sortOrderText = document.getElementById('sortOrderText');
+      const noteList = document.getElementById('noteList');
+      const liveClock = document.getElementById('liveClock');
+
+      const dueHeaderBadge = document.getElementById('dueHeaderBadge');
+      const dueHeaderText = document.getElementById('dueHeaderText');
+      const notifyPermBtn = document.getElementById('notifyPermBtn');
+      const notifyPermText = document.getElementById('notifyPermText');
+      const newNoteHeaderBtn = document.getElementById('newNoteHeaderBtn');
+
+      const syncBtn = document.getElementById('syncBtn');
+      const syncStatusDot = document.getElementById('syncStatusDot');
+      const syncBtnText = document.getElementById('syncBtnText');
+      const syncModal = document.getElementById('syncModal');
+      const closeSyncModalBtn = document.getElementById('closeSyncModalBtn');
+      const syncModalDot = document.getElementById('syncModalDot');
+      const syncModalStatusText = document.getElementById('syncModalStatusText');
+      const lastSyncTimeText = document.getElementById('lastSyncTimeText');
+      const syncTokenInput = document.getElementById('syncTokenInput');
+      const toggleTokenVisBtn = document.getElementById('toggleTokenVisBtn');
+      const syncGistIdInput = document.getElementById('syncGistIdInput');
+      const autoSyncToggle = document.getElementById('autoSyncToggle');
+      const syncNowBtn = document.getElementById('syncNowBtn');
+      const disconnectSyncBtn = document.getElementById('disconnectSyncBtn');
+      const exportJsonBtn = document.getElementById('exportJsonBtn');
+      const importJsonInput = document.getElementById('importJsonInput');
+
+      const installPhoneBtn = document.getElementById('installPhoneBtn');
+      const installModal = document.getElementById('installModal');
+      const closeInstallModalBtn = document.getElementById('closeInstallModalBtn');
+      const repeatToggle = document.getElementById('repeatToggle');
+      const soundToggle = document.getElementById('soundToggle');
+      const testNotifyBtn = document.getElementById('testNotifyBtn');
+      const downloadHtmlBtn = document.getElementById('downloadHtmlBtn');
+
+      const reviewAlertBanner = document.getElementById('reviewAlertBanner');
+      const reviewAlertText = document.getElementById('reviewAlertText');
+      const repeatReminderHint = document.getElementById('repeatReminderHint');
+      const completeReviewBtn = document.getElementById('completeReviewBtn');
+
+      const langSelect = document.getElementById('langSelect');
+      const noteTitleInput = document.getElementById('noteTitleInput');
+      const maskLeftBtn = document.getElementById('maskLeftBtn');
+      const maskRightBtn = document.getElementById('maskRightBtn');
+      const maskNoneBtn = document.getElementById('maskNoneBtn');
+      const saveNoteBtn = document.getElementById('saveNoteBtn');
+      const saveNoteBtnText = document.getElementById('saveNoteBtnText');
+      const deleteNoteBtn = document.getElementById('deleteNoteBtn');
+
+      const timelineStrip = document.getElementById('timelineStrip');
+      const savedTimeDisplay = document.getElementById('savedTimeDisplay');
+      const nextReviewDisplay = document.getElementById('nextReviewDisplay');
+      const milestonePills = document.getElementById('milestonePills');
+
+      const foreignLangBadge = document.getElementById('foreignLangBadge');
+      const foreignCharCount = document.getElementById('foreignCharCount');
+      const foreignTextarea = document.getElementById('foreignTextarea');
+      const foreignMaskOverlay = document.getElementById('foreignMaskOverlay');
+      const peekForeignBtn = document.getElementById('peekForeignBtn');
+      const unmaskForeignBtn = document.getElementById('unmaskForeignBtn');
+
+      const nativeCharCount = document.getElementById('nativeCharCount');
+      const nativeTextarea = document.getElementById('nativeTextarea');
+      const nativeMaskOverlay = document.getElementById('nativeMaskOverlay');
+      const peekNativeBtn = document.getElementById('peekNativeBtn');
+      const unmaskNativeBtn = document.getElementById('unmaskNativeBtn');
+
+      const deleteModal = document.getElementById('deleteModal');
+      const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+      const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Helpers
+      function loadNotes() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              notes = parsed;
+              return;
+            }
+          }
+        } catch (e) {
+          // Ignore storage errors
+        }
+        // Seed initial sample notes so the user can immediately experience chronological sorting,
+        // due review reminders (10m, 1d, 3d, 7d...), and bilingual masking.
+        const now = Date.now();
+        notes = [
+          {
+            id: 'sample-1',
+            title: '商务邮件：委婉催促回复',
+            language: '英语',
+            foreignText: 'I am writing to follow up on my previous email regarding the Q3 budget proposal.\n\nCould you please let me know if you have any updates at your earliest convenience?\n\nBest regards,\nAlex',
+            nativeText: '我写信是想跟进我上一封关于第三季度预算提案的邮件。\n\n请问您方便时能否告知我最新进展？\n\n关键词：\n- follow up on：跟进\n- at your earliest convenience：在您方便的时候（商务礼貌用语）',
+            savedAt: now - 15 * 60 * 1000, // 15 mins ago -> 10分钟节点已到期！
+            completedStages: []
+          },
+          {
+            id: 'sample-2',
+            title: '日常表达：一期一会与感谢',
+            language: '日语',
+            foreignText: '一期一会（いちごいちえ）\n\n今日はお時間をいただき、誠にありがとうございました。またお会いできる日を楽しみにしています。',
+            nativeText: '一生只有一次的相遇（珍惜每次相聚的机会）。\n\n今天非常感谢您抽出宝贵时间。期待与您再次相见。\n\n语法笔记：\n- お時間をいただく：承蒙您抽出时间（自谦表达）\n- 楽しみにしている：期待着……',
+            savedAt: now - (3 * 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000), // 3天2小时前 -> 10m & 1d 已完成，3天已到期！
+            completedStages: ['10m', '1d']
+          },
+          {
+            id: 'sample-3',
+            title: '地道短语：break the ice',
+            language: '英语',
+            foreignText: 'To break the ice\n\nExample: Telling a lighthearted joke is a great way to break the ice at a networking event.',
+            nativeText: '打破僵局；破冰（让初次见面的人放松交流）。\n\n例句：在社交聚会上讲个轻松的笑话是破冰的好方法。\n\n记忆联想：把冰敲碎，大家就能顺畅沟通了。',
+            savedAt: now - (8 * 24 * 60 * 60 * 1000), // 8天前 -> 10m, 1d, 3d 已完成，7天已到期
+            completedStages: ['10m', '1d', '3d']
+          },
+          {
+            id: 'sample-4',
+            title: '咖啡馆点单常用语',
+            language: '法语',
+            foreignText: 'Je voudrais un café crème et un croissant, s’il vous plaît.\n\nC’est pour emporter ou sur place ?',
+            nativeText: '请给我一杯拿铁（奶咖）和一个牛角包。\n\n请问是带走还是堂食？\n\n笔记：\n- Je voudrais...：我想要……（比 Je veux 更礼貌）\n- pour emporter：外带 / sur place：堂食',
+            savedAt: now - 3 * 60 * 1000, // 3分钟前 -> 10分钟节点倒计时中
+            completedStages: []
+          }
+        ];
+        saveToStorage();
+      }
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(SETTINGS_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            settings = {
+              repeatOverdueEnabled: parsed.repeatOverdueEnabled !== false,
+              soundEnabled: parsed.soundEnabled !== false
+            };
+          }
+        } catch (e) {}
+        repeatToggle.checked = settings.repeatOverdueEnabled;
+        soundToggle.checked = settings.soundEnabled;
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        } catch (e) {}
+      }
+
+      function saveToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        } catch (e) {
+          // Ignore storage errors
+        }
+      }
+
+      function loadSyncConfig() {
+        try {
+          const raw = localStorage.getItem(SYNC_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            syncConfig = {
+              token: parsed.token || '',
+              gistId: parsed.gistId || '',
+              autoSync: parsed.autoSync !== false,
+              lastSyncAt: parsed.lastSyncAt || null,
+              deletedNotes: parsed.deletedNotes || {}
+            };
+          }
+        } catch (e) {}
+        syncTokenInput.value = syncConfig.token;
+        syncGistIdInput.value = syncConfig.gistId;
+        autoSyncToggle.checked = syncConfig.autoSync;
+        updateSyncUI('idle');
+      }
+
+      function saveSyncConfig() {
+        try {
+          localStorage.setItem(SYNC_KEY, JSON.stringify(syncConfig));
+        } catch (e) {}
+      }
+
+      function updateSyncUI(status, detail) {
+        const hasToken = Boolean(syncConfig.token && syncConfig.token.trim());
+        if (hasToken) {
+          disconnectSyncBtn.classList.remove('hidden');
+        } else {
+          disconnectSyncBtn.classList.add('hidden');
+        }
+
+        if (status === 'syncing') {
+          syncStatusDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse-soft';
+          syncBtnText.textContent = '同步中...';
+          syncModalDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse-soft shrink-0';
+          syncModalStatusText.textContent = '正在与 GitHub 云端同步...';
+          return;
+        }
+        if (status === 'error') {
+          syncStatusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+          syncBtnText.textContent = '同步失败';
+          syncModalDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+          syncModalStatusText.textContent = detail || '同步失败，请检查网络或 Token';
+          return;
+        }
+        if (hasToken && syncConfig.lastSyncAt) {
+          syncStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          syncBtnText.textContent = '已同步';
+          syncModalDot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+          syncModalStatusText.textContent = detail || '已连接 GitHub 云同步';
+          lastSyncTimeText.textContent = formatDateTime(syncConfig.lastSyncAt).slice(5);
+        } else if (hasToken) {
+          syncStatusDot.className = 'w-2 h-2 rounded-full bg-indigo-500';
+          syncBtnText.textContent = '待同步';
+          syncModalDot.className = 'w-2 h-2 rounded-full bg-indigo-500 shrink-0';
+          syncModalStatusText.textContent = '已配置 Token，点击“连接并立即同步”';
+          lastSyncTimeText.textContent = '';
+        } else {
+          syncStatusDot.className = 'w-2 h-2 rounded-full bg-stone-400';
+          syncBtnText.textContent = '云同步';
+          syncModalDot.className = 'w-2 h-2 rounded-full bg-stone-400 shrink-0';
+          syncModalStatusText.textContent = '尚未连接云同步（当前仅保存在本机）';
+          lastSyncTimeText.textContent = '';
+        }
+      }
+
+      function mergeNotesData(localList, localDeleted, remoteList, remoteDeleted) {
+        const mergedDeleted = { ...(localDeleted || {}), ...(remoteDeleted || {}) };
+        // Keep newest deletion timestamp per id
+        for (const id of Object.keys(mergedDeleted)) {
+          const lDel = (localDeleted && localDeleted[id]) || 0;
+          const rDel = (remoteDeleted && remoteDeleted[id]) || 0;
+          mergedDeleted[id] = Math.max(lDel, rDel);
+        }
+
+        const byId = new Map();
+        const ingest = (arr) => {
+          if (!Array.isArray(arr)) return;
+          for (const n of arr) {
+            if (!n || !n.id) continue;
+            const nUpdated = n.updatedAt || n.savedAt || 0;
+            const delAt = mergedDeleted[n.id] || 0;
+            if (delAt && delAt >= nUpdated) continue;
+
+            const existing = byId.get(n.id);
+            if (!existing) {
+              byId.set(n.id, { ...n, updatedAt: nUpdated });
+            } else {
+              const eUpdated = existing.updatedAt || existing.savedAt || 0;
+              const stages = Array.from(new Set([...(existing.completedStages || []), ...(n.completedStages || [])]));
+              const winner = nUpdated >= eUpdated ? n : existing;
+              byId.set(n.id, { ...winner, completedStages: stages, updatedAt: Math.max(eUpdated, nUpdated) });
+            }
+          }
+        };
+        ingest(localList);
+        ingest(remoteList);
+
+        return {
+          notes: Array.from(byId.values()),
+          deletedNotes: mergedDeleted
+        };
+      }
+
+      async function syncWithGitHub(silent = false) {
+        const token = (syncConfig.token || '').trim();
+        if (!token || isSyncing) return;
+
+        isSyncing = true;
+        updateSyncUI('syncing');
+
+        const headers = {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        };
+
+        try {
+          let gistId = (syncConfig.gistId || '').trim();
+          let remotePayload = null;
+
+          // 1. If no gistId yet, search existing gists for SYNC_FILENAME
+          if (!gistId) {
+            const listRes = await fetch('https://api.github.com/gists?per_page=30', { headers });
+            if (!listRes.ok) {
+              throw new Error(listRes.status === 401 ? 'Token 无效或已过期' : `GitHub API 错误 (${listRes.status})`);
+            }
+            const gists = await listRes.json();
+            const found = gists.find(g => g.files && g.files[SYNC_FILENAME]);
+            if (found) {
+              gistId = found.id;
+              syncConfig.gistId = gistId;
+              syncGistIdInput.value = gistId;
+            }
+          }
+
+          // 2. Fetch existing gist content if we have gistId
+          if (gistId) {
+            const getRes = await fetch(`https://api.github.com/gists/${gistId}`, { headers });
+            if (getRes.ok) {
+              const gistData = await getRes.json();
+              const fileObj = gistData.files && gistData.files[SYNC_FILENAME];
+              if (fileObj && fileObj.content) {
+                try {
+                  remotePayload = JSON.parse(fileObj.content);
+                } catch (e) {}
+              }
+            } else if (getRes.status === 404) {
+              gistId = '';
+              syncConfig.gistId = '';
+            } else {
+              throw new Error(`读取云端失败 (${getRes.status})`);
+            }
+          }
+
+          // 3. Merge local & remote
+          const merged = mergeNotesData(
+            notes,
+            syncConfig.deletedNotes,
+            remotePayload ? remotePayload.notes : [],
+            remotePayload ? remotePayload.deletedNotes : {}
+          );
+          notes = merged.notes;
+          syncConfig.deletedNotes = merged.deletedNotes;
+          saveToStorage();
+
+          const payloadToPush = JSON.stringify({
+            version: 1,
+            updatedAt: Date.now(),
+            notes,
+            deletedNotes: syncConfig.deletedNotes
+          }, null, 2);
+
+          // 4. Create or Update Gist
+          if (!gistId) {
+            const createRes = await fetch('https://api.github.com/gists', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                description: '双语记忆笔记本 · 多端同步数据（请勿手动修改）',
+                public: false,
+                files: {
+                  [SYNC_FILENAME]: { content: payloadToPush }
+                }
+              })
+            });
+            if (!createRes.ok) {
+              throw new Error(createRes.status === 403 ? 'Token 缺少 gist 权限' : `创建云端失败 (${createRes.status})`);
+            }
+            const created = await createRes.json();
+            syncConfig.gistId = created.id;
+            syncGistIdInput.value = created.id;
+          } else {
+            const patchRes = await fetch(`https://api.github.com/gists/${gistId}`, {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify({
+                files: {
+                  [SYNC_FILENAME]: { content: payloadToPush }
+                }
+              })
+            });
+            if (!patchRes.ok) {
+              throw new Error(`上传云端失败 (${patchRes.status})`);
+            }
+          }
+
+          syncConfig.lastSyncAt = Date.now();
+          saveSyncConfig();
+          updateSyncUI('ok');
+          if (!activeNoteId || !notes.find(n => n.id === activeNoteId)) {
+            activeNoteId = notes.length > 0 ? notes[0].id : null;
+          }
+          renderSidebar();
+          renderEditor();
+          if (!silent) showToast('多端同步成功！', 'success');
+        } catch (err) {
+          updateSyncUI('error', err.message || '同步失败');
+          if (!silent) showToast(err.message || '同步失败，请检查 Token 权限', 'error');
+        } finally {
+          isSyncing = false;
+        }
+      }
+
+      function triggerAutoSync() {
+        if (syncConfig.token && syncConfig.autoSync) {
+          syncWithGitHub(true);
+        }
+      }
+
+      function playGentleChime() {
+        if (!settings.soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.36);
+        } catch (e) {}
+      }
+
+      function injectWebManifest() {
+        try {
+          const manifest = {
+            name: '双语记忆笔记本',
+            short_name: '双语笔记本',
+            description: '外语与母语双栏对照记忆笔记本，支持艾宾浩斯间隔复习与每2小时遗忘提醒',
+            start_url: '.',
+            display: 'standalone',
+            background_color: '#f6f5f1',
+            theme_color: '#f59e0b',
+            icons: [
+              {
+                src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%23f59e0b'/%3E%3Ctext x='96' y='120' font-size='82' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E",
+                sizes: '192x192',
+                type: 'image/svg+xml'
+              }
+            ]
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+          const link = document.createElement('link');
+          link.rel = 'manifest';
+          link.href = URL.createObjectURL(blob);
+          document.head.appendChild(link);
+        } catch (e) {}
+      }
+
+      function formatDateTime(ts) {
+        const d = new Date(ts);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        return `${y}-${m}-${day} ${hh}:${mm}`;
+      }
+
+      function formatRelativeDuration(ms) {
+        const abs = Math.abs(ms);
+        const mins = Math.floor(abs / 60000);
+        if (mins < 1) return '不到1分钟';
+        if (mins < 60) return `${mins}分钟`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `${hours}小时`;
+        const days = Math.floor(hours / 24);
+        return `${days}天`;
+      }
+
+      function getNoteReviewStatus(note, now = Date.now()) {
+        const completed = new Set(note.completedStages || []);
+        const dueStages = [];
+        let nextStage = null;
+
+        for (const stage of REVIEW_STAGES) {
+          const dueAt = note.savedAt + stage.ms;
+          const isDone = completed.has(stage.key);
+          if (!isDone) {
+            if (now >= dueAt) {
+              dueStages.push({ ...stage, dueAt });
+            } else if (!nextStage) {
+              nextStage = { ...stage, dueAt };
+            }
+          }
+        }
+
+        return {
+          dueStages,
+          isDue: dueStages.length > 0,
+          nextStage,
+          completedCount: completed.size,
+          totalStages: REVIEW_STAGES.length
+        };
+      }
+
+      function deriveTitle(note) {
+        if (note.title && note.title.trim()) return note.title.trim();
+        const firstForeign = (note.foreignText || '').split('\n').find(l => l.trim());
+        if (firstForeign) return firstForeign.trim().slice(0, 28);
+        const firstNative = (note.nativeText || '').split('\n').find(l => l.trim());
+        if (firstNative) return firstNative.trim().slice(0, 28);
+        return '无标题笔记';
+      }
+
+      function showToast(message, type = 'info') {
+        const el = document.createElement('div');
+        const colors = {
+          success: 'bg-emerald-600 text-white',
+          warning: 'bg-amber-600 text-white',
+          error: 'bg-rose-600 text-white',
+          info: 'bg-stone-900 text-white'
+        };
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        toastContainer.appendChild(el);
+        requestAnimationFrame(() => {
+          el.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          el.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      }
+
+      // Render Functions
+      function renderSidebar() {
+        const now = Date.now();
+        let dueTotal = 0;
+        notes.forEach(n => {
+          if (getNoteReviewStatus(n, now).isDue) dueTotal++;
+        });
+
+        countAll.textContent = notes.length;
+        countDue.textContent = dueTotal;
+
+        if (dueTotal > 0) {
+          dueHeaderBadge.classList.remove('hidden');
+          dueHeaderBadge.classList.add('inline-flex');
+          dueHeaderText.textContent = `${dueTotal} 条待复习`;
+        } else {
+          dueHeaderBadge.classList.add('hidden');
+          dueHeaderBadge.classList.remove('inline-flex');
+        }
+
+        // Filter & Sort
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = notes.filter(n => {
+          const status = getNoteReviewStatus(n, now);
+          if (filterMode === 'due' && !status.isDue) return false;
+          if (!q) return true;
+          return (
+            (n.title || '').toLowerCase().includes(q) ||
+            (n.foreignText || '').toLowerCase().includes(q) ||
+            (n.nativeText || '').toLowerCase().includes(q) ||
+            (n.language || '').toLowerCase().includes(q)
+          );
+        });
+
+        filtered.sort((a, b) => sortOrder === 'desc' ? b.savedAt - a.savedAt : a.savedAt - b.savedAt);
+
+        noteList.innerHTML = '';
+
+        if (filtered.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'py-12 px-4 text-center text-stone-400';
+          empty.innerHTML = `
+            <div class="w-10 h-10 rounded-full bg-stone-100 mx-auto mb-2.5 flex items-center justify-center text-stone-400">
+              <i data-lucide="${filterMode === 'due' ? 'check-check' : 'notebook-pen'}" class="w-5 h-5"></i>
+            </div>
+            <p class="text-xs font-medium text-stone-500">${filterMode === 'due' ? '太棒了！暂无待复习笔记' : '暂无匹配的笔记'}</p>
+          `;
+          noteList.appendChild(empty);
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        filtered.forEach(note => {
+          const status = getNoteReviewStatus(note, now);
+          const isSelected = note.id === activeNoteId;
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `w-full text-left p-3 rounded-xl border transition-all group ${
+            isSelected
+              ? 'bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm'
+              : status.isDue
+                ? 'bg-rose-50/40 border-rose-200/80 hover:bg-white hover:border-rose-300'
+                : 'bg-white/70 border-stone-200/80 hover:bg-white hover:border-stone-300'
+          }`;
+
+          let statusPill = '';
+          if (status.isDue) {
+            const latestDue = status.dueStages[status.dueStages.length - 1];
+            statusPill = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+              应复习 (${latestDue.label})
+            </span>`;
+          } else if (status.nextStage) {
+            const remain = status.nextStage.dueAt - now;
+            statusPill = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-stone-100 text-stone-600 shrink-0">
+              ${formatRelativeDuration(remain)}后 · ${status.nextStage.label}
+            </span>`;
+          } else {
+            statusPill = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50 text-emerald-700 shrink-0">
+              全部完成 ✓
+            </span>`;
+          }
+
+          const titleText = escapeHtml(deriveTitle(note));
+          const foreignPreview = escapeHtml((note.foreignText || '').replace(/\s+/g, ' ').trim() || '（未填写外语）');
+          const nativePreview = escapeHtml((note.nativeText || '').replace(/\s+/g, ' ').trim() || '（未填写母语）');
+
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">${titleText}</span>
+              ${statusPill}
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">${foreignPreview}</p>
+            <p class="text-xs text-stone-500 truncate mb-2">${nativePreview}</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">${escapeHtml(note.language || '英语')}</span>
+                <span class="tabular-nums">${formatDateTime(note.savedAt)}</span>
+              </div>
+              <span class="tabular-nums">${status.completedCount}/${status.totalStages} 轮</span>
+            </div>
+          `;
+
+          card.addEventListener('click', () => {
+            selectNote(note.id);
+            if (window.innerWidth < 768) {
+              sidebar.classList.add('-translate-x-full');
+            }
+          });
+
+          noteList.appendChild(card);
+        });
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderEditor() {
+        const note = notes.find(n => n.id === activeNoteId);
+
+        if (!note) {
+          // New note mode
+          saveNoteBtnText.textContent = '保存笔记';
+          deleteNoteBtn.classList.add('hidden');
+          timelineStrip.classList.add('hidden');
+          reviewAlertBanner.classList.add('hidden');
+          foreignLangBadge.textContent = langSelect.value;
+          updateCharCounts();
+          applyMaskState();
+          return;
+        }
+
+        // Existing note mode
+        saveNoteBtnText.textContent = '保存修改';
+        deleteNoteBtn.classList.remove('hidden');
+        timelineStrip.classList.remove('hidden');
+
+        langSelect.value = note.language || '英语';
+        foreignLangBadge.textContent = langSelect.value;
+        noteTitleInput.value = note.title || '';
+        foreignTextarea.value = note.foreignText || '';
+        nativeTextarea.value = note.nativeText || '';
+
+        savedTimeDisplay.textContent = formatDateTime(note.savedAt);
+
+        const now = Date.now();
+        const status = getNoteReviewStatus(note, now);
+        const completedSet = new Set(note.completedStages || []);
+
+        if (status.isDue) {
+          const stageNames = status.dueStages.map(s => s.label).join('、');
+          reviewAlertText.textContent = `已到达【${stageNames}】复习提醒！建议遮盖左侧或右侧进行回忆测试。`;
+          if (settings.repeatOverdueEnabled) {
+            const last = note.lastRemindedAt || now;
+            const nextIn = Math.max(0, (last + REPEAT_REMINDER_MS) - now);
+            repeatReminderHint.textContent = nextIn > 0
+              ? `（未复习将每2小时提醒 · 下次约 ${formatRelativeDuration(nextIn)} 后）`
+              : '（未复习将每2小时重复提醒）';
+          } else {
+            repeatReminderHint.textContent = '';
+          }
+          reviewAlertBanner.classList.remove('hidden');
+        } else {
+          reviewAlertBanner.classList.add('hidden');
+        }
+
+        if (status.nextStage) {
+          const remain = status.nextStage.dueAt - now;
+          nextReviewDisplay.textContent = `下次复习：${status.nextStage.label}（${formatRelativeDuration(remain)}后，${formatDateTime(status.nextStage.dueAt)}）`;
+        } else if (status.isDue) {
+          nextReviewDisplay.textContent = '当前有待完成的复习节点';
+        } else {
+          nextReviewDisplay.textContent = '已完成全部 8 轮记忆复习！';
+        }
+
+        // Render milestone pills
+        milestonePills.innerHTML = '';
+        REVIEW_STAGES.forEach(stage => {
+          const dueAt = note.savedAt + stage.ms;
+          const isDone = completedSet.has(stage.key);
+          const isDue = !isDone && now >= dueAt;
+
+          const pill = document.createElement('div');
+          pill.title = `提醒时间：${formatDateTime(dueAt)}`;
+          if (isDone) {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80';
+            pill.innerHTML = `<i data-lucide="check" class="w-3 h-3"></i><span>${stage.label}</span>`;
+          } else if (isDue) {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-100 text-rose-700 border border-rose-300';
+            pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span><span>${stage.label} · 应复习</span>`;
+          } else {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200';
+            pill.innerHTML = `<span>${stage.label}</span>`;
+          }
+          milestonePills.appendChild(pill);
+        });
+
+        updateCharCounts();
+        applyMaskState();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function applyMaskState() {
+        // Update mask button styles
+        const activeClass = 'bg-white text-stone-900 shadow-sm';
+        const inactiveClass = 'text-stone-600 hover:text-stone-900';
+
+        [maskLeftBtn, maskRightBtn, maskNoneBtn].forEach(btn => {
+          btn.className = btn.className
+            .replace(activeClass, '')
+            .replace(inactiveClass, '')
+            .trim() + ' ' + inactiveClass;
+        });
+
+        if (maskMode === 'left') {
+          maskLeftBtn.className = maskLeftBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.remove('hidden');
+          nativeMaskOverlay.classList.add('hidden');
+        } else if (maskMode === 'right') {
+          maskRightBtn.className = maskRightBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.add('hidden');
+          nativeMaskOverlay.classList.remove('hidden');
+        } else {
+          maskNoneBtn.className = maskNoneBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.add('hidden');
+          nativeMaskOverlay.classList.add('hidden');
+        }
+      }
+
+      function updateCharCounts() {
+        foreignCharCount.textContent = `${foreignTextarea.value.length} 字`;
+        nativeCharCount.textContent = `${nativeTextarea.value.length} 字`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // Actions
+      function startNewNote() {
+        activeNoteId = null;
+        maskMode = 'none';
+        noteTitleInput.value = '';
+        foreignTextarea.value = '';
+        nativeTextarea.value = '';
+        renderSidebar();
+        renderEditor();
+        foreignTextarea.focus();
+        if (window.innerWidth < 768) {
+          sidebar.classList.add('-translate-x-full');
+        }
+      }
+
+      function selectNote(id) {
+        activeNoteId = id;
+        maskMode = 'none';
+        renderSidebar();
+        renderEditor();
+      }
+
+      function handleSaveNote() {
+        const foreign = foreignTextarea.value.trim();
+        const native = nativeTextarea.value.trim();
+        const title = noteTitleInput.value.trim();
+        const language = langSelect.value;
+
+        if (!foreign && !native) {
+          showToast('请至少填写外语或母语内容后再保存', 'warning');
+          foreignTextarea.focus();
+          return;
+        }
+
+        if (activeNoteId) {
+          const idx = notes.findIndex(n => n.id === activeNoteId);
+          if (idx !== -1) {
+            notes[idx] = {
+              ...notes[idx],
+              title,
+              language,
+              foreignText: foreignTextarea.value,
+              nativeText: nativeTextarea.value,
+              updatedAt: Date.now()
+            };
+            saveToStorage();
+            renderSidebar();
+            renderEditor();
+            triggerAutoSync();
+            showToast('笔记已更新', 'success');
+            return;
+          }
+        }
+
+        const nowTs = Date.now();
+        const newNote = {
+          id: 'note-' + nowTs + '-' + Math.random().toString(36).slice(2, 6),
+          title,
+          language,
+          foreignText: foreignTextarea.value,
+          nativeText: nativeTextarea.value,
+          savedAt: nowTs,
+          updatedAt: nowTs,
+          completedStages: []
+        };
+        notes.unshift(newNote);
+        activeNoteId = newNote.id;
+        saveToStorage();
+        renderSidebar();
+        renderEditor();
+        triggerAutoSync();
+        showToast('已保存！将在 10分钟、1天、3天… 提醒您复习', 'success');
+      }
+
+      function handleCompleteReview() {
+        const note = notes.find(n => n.id === activeNoteId);
+        if (!note) return;
+        const status = getNoteReviewStatus(note, Date.now());
+        if (!status.isDue) return;
+
+        const completed = new Set(note.completedStages || []);
+        status.dueStages.forEach(s => completed.add(s.key));
+        note.completedStages = Array.from(completed);
+        note.lastRemindedAt = null;
+        note.updatedAt = Date.now();
+
+        saveToStorage();
+        renderSidebar();
+        renderEditor();
+        triggerAutoSync();
+        showToast('已完成本轮复习记录！', 'success');
+      }
+
+      function handleDeleteNote() {
+        if (!activeNoteId) return;
+        deleteModal.classList.remove('hidden');
+      }
+
+      function confirmDelete() {
+        if (activeNoteId) {
+          syncConfig.deletedNotes = syncConfig.deletedNotes || {};
+          syncConfig.deletedNotes[activeNoteId] = Date.now();
+          saveSyncConfig();
+        }
+        notes = notes.filter(n => n.id !== activeNoteId);
+        activeNoteId = notes.length > 0 ? notes[0].id : null;
+        deleteModal.classList.add('hidden');
+        saveToStorage();
+        if (!activeNoteId) {
+          startNewNote();
+        } else {
+          renderSidebar();
+          renderEditor();
+        }
+        triggerAutoSync();
+        showToast('笔记已删除', 'info');
+      }
+
+      function sendSystemNotification(title, body) {
+        playGentleChime();
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(title, { body });
+          } catch (e) {}
+        }
+      }
+
+      // Browser Notification & Live 2-Hour Repeat Check Loop
+      function checkDueReminders() {
+        const now = Date.now();
+        liveClock.textContent = formatDateTime(now).slice(11);
+
+        let newDueFound = false;
+        let stateUpdated = false;
+        const repeatQueue = [];
+
+        notes.forEach(note => {
+          const status = getNoteReviewStatus(note, now);
+          if (status.isDue) {
+            let stageJustFired = false;
+            status.dueStages.forEach(stage => {
+              const notifKey = `${note.id}:${stage.key}`;
+              if (!notifiedKeys.has(notifKey)) {
+                notifiedKeys.add(notifKey);
+                // Fire immediately for newly reached milestones
+                if (now - stage.dueAt < 20000) {
+                  newDueFound = true;
+                  stageJustFired = true;
+                  const title = deriveTitle(note);
+                  showToast(`复习提醒：「${title}」已到 ${stage.label} 节点`, 'warning');
+                  sendSystemNotification('双语笔记本 · 复习提醒', `「${title}」已到 ${stage.label} 复习时间，点击进入遮盖测试吧！`);
+                  note.lastRemindedAt = now;
+                  stateUpdated = true;
+                }
+              }
+            });
+
+            // 2-hour repeat reminder when user forgot to review overdue note
+            if (!stageJustFired && settings.repeatOverdueEnabled) {
+              const last = note.lastRemindedAt || 0;
+              if (now - last >= REPEAT_REMINDER_MS) {
+                repeatQueue.push(note);
+                note.lastRemindedAt = now;
+                stateUpdated = true;
+              }
+            }
+          }
+        });
+
+        if (repeatQueue.length > 0) {
+          newDueFound = true;
+          const firstTitle = deriveTitle(repeatQueue[0]);
+          const msg = repeatQueue.length === 1
+            ? `「${firstTitle}」仍未复习，已为您再次提醒`
+            : `您有 ${repeatQueue.length} 条笔记（如「${firstTitle}」）逾期未复习，请抽空巩固`;
+          showToast(`每2小时遗忘提醒：${msg}`, 'warning');
+          sendSystemNotification('双语笔记本 · 遗忘复习提醒', msg);
+        }
+
+        if (stateUpdated) {
+          saveToStorage();
+        }
+
+        renderSidebar();
+        if (activeNoteId) {
+          // Keep countdown & banner fresh without resetting textarea cursor
+          const note = notes.find(n => n.id === activeNoteId);
+          if (note) {
+            const status = getNoteReviewStatus(note, now);
+            if (status.isDue && reviewAlertBanner.classList.contains('hidden')) {
+              renderEditor();
+            } else if (newDueFound) {
+              renderEditor();
+            }
+          }
+        }
+      }
+
+      function updateNotifyButton() {
+        if (typeof Notification === 'undefined') {
+          notifyPermBtn.classList.add('hidden');
+          return;
+        }
+        if (Notification.permission === 'granted') {
+          notifyPermText.textContent = '系统提醒已开启';
+          notifyPermBtn.classList.add('text-emerald-700', 'bg-emerald-50');
+          notifyPermBtn.classList.remove('text-stone-600', 'bg-stone-100');
+        } else if (Notification.permission === 'denied') {
+          notifyPermText.textContent = '通知已被禁用';
+        } else {
+          notifyPermText.textContent = '开启系统提醒';
+        }
+      }
+
+      // Event Listeners
+      mobileMenuBtn.addEventListener('click', () => {
+        sidebar.classList.toggle('-translate-x-full');
+      });
+
+      newNoteHeaderBtn.addEventListener('click', startNewNote);
+      saveNoteBtn.addEventListener('click', handleSaveNote);
+      completeReviewBtn.addEventListener('click', handleCompleteReview);
+      deleteNoteBtn.addEventListener('click', handleDeleteNote);
+      cancelDeleteBtn.addEventListener('click', () => deleteModal.classList.add('hidden'));
+      confirmDeleteBtn.addEventListener('click', confirmDelete);
+
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        renderSidebar();
+      });
+
+      filterAllBtn.addEventListener('click', () => {
+        filterMode = 'all';
+        filterAllBtn.className = 'px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all';
+        filterDueBtn.className = 'px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all flex items-center gap-1';
+        renderSidebar();
+      });
+
+      filterDueBtn.addEventListener('click', () => {
+        filterMode = 'due';
+        filterDueBtn.className = 'px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all flex items-center gap-1';
+        filterAllBtn.className = 'px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all';
+        renderSidebar();
+      });
+
+      sortOrderBtn.addEventListener('click', () => {
+        sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
+        sortOrderText.textContent = sortOrder === 'desc' ? '最新优先' : '最早优先';
+        renderSidebar();
+      });
+
+      langSelect.addEventListener('change', () => {
+        foreignLangBadge.textContent = langSelect.value;
+      });
+
+      foreignTextarea.addEventListener('input', updateCharCounts);
+      nativeTextarea.addEventListener('input', updateCharCounts);
+
+      // Masking toggles
+      maskLeftBtn.addEventListener('click', () => {
+        maskMode = maskMode === 'left' ? 'none' : 'left';
+        applyMaskState();
+      });
+      maskRightBtn.addEventListener('click', () => {
+        maskMode = maskMode === 'right' ? 'none' : 'right';
+        applyMaskState();
+      });
+      maskNoneBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+
+      unmaskForeignBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+      unmaskNativeBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+
+      // Peek (press & hold or click)
+      function attachPeek(btn, overlay) {
+        const show = () => { overlay.style.opacity = '0.08'; };
+        const hide = () => { overlay.style.opacity = '1'; };
+        btn.addEventListener('mousedown', show);
+        btn.addEventListener('touchstart', show, { passive: true });
+        window.addEventListener('mouseup', hide);
+        window.addEventListener('touchend', hide);
+      }
+      attachPeek(peekForeignBtn, foreignMaskOverlay);
+      attachPeek(peekNativeBtn, nativeMaskOverlay);
+
+      notifyPermBtn.addEventListener('click', () => {
+        if (typeof Notification === 'undefined') return;
+        if (Notification.permission === 'default') {
+          Notification.requestPermission().then(() => {
+            updateNotifyButton();
+            if (Notification.permission === 'granted') {
+              showToast('已开启浏览器桌面复习提醒！', 'success');
+            }
+          });
+        } else if (Notification.permission === 'granted') {
+          showToast('系统复习提醒已处于开启状态', 'info');
+        } else {
+          showToast('请在浏览器地址栏设置中允许通知权限', 'warning');
+        }
+      });
+
+      installPhoneBtn.addEventListener('click', () => {
+        installModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      });
+      closeInstallModalBtn.addEventListener('click', () => {
+        installModal.classList.add('hidden');
+      });
+      installModal.addEventListener('click', (e) => {
+        if (e.target === installModal) installModal.classList.add('hidden');
+      });
+
+      repeatToggle.addEventListener('change', () => {
+        settings.repeatOverdueEnabled = repeatToggle.checked;
+        saveSettings();
+        renderEditor();
+        showToast(settings.repeatOverdueEnabled ? '已开启：逾期每 2 小时重复提醒' : '已关闭每 2 小时重复提醒', 'info');
+      });
+
+      soundToggle.addEventListener('change', () => {
+        settings.soundEnabled = soundToggle.checked;
+        saveSettings();
+        if (settings.soundEnabled) playGentleChime();
+      });
+
+      testNotifyBtn.addEventListener('click', () => {
+        const dueCount = notes.filter(n => getNoteReviewStatus(n, Date.now()).isDue).length;
+        const msg = dueCount > 0
+          ? `当前有 ${dueCount} 条待复习笔记，点击进入遮盖测试吧！`
+          : '通知功能正常！到达复习节点或逾期 2 小时后将自动提醒您。';
+        showToast(msg, 'warning');
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission().then(() => {
+            updateNotifyButton();
+            sendSystemNotification('双语笔记本 · 测试提醒', msg);
+          });
+        } else {
+          sendSystemNotification('双语笔记本 · 测试提醒', msg);
+        }
+      });
+
+      downloadHtmlBtn.addEventListener('click', () => {
+        try {
+          const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+          const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = '双语记忆笔记本.html';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('已下载独立 HTML 文件，可保存到手机或部署使用', 'success');
+        } catch (e) {
+          showToast('下载失败，请尝试使用浏览器保存页面', 'error');
+        }
+      });
+
+      syncBtn.addEventListener('click', () => {
+        syncModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      });
+      closeSyncModalBtn.addEventListener('click', () => {
+        syncModal.classList.add('hidden');
+      });
+      syncModal.addEventListener('click', (e) => {
+        if (e.target === syncModal) syncModal.classList.add('hidden');
+      });
+
+      toggleTokenVisBtn.addEventListener('click', () => {
+        const isPwd = syncTokenInput.type === 'password';
+        syncTokenInput.type = isPwd ? 'text' : 'password';
+        toggleTokenVisBtn.textContent = isPwd ? '隐藏' : '显示';
+      });
+
+      autoSyncToggle.addEventListener('change', () => {
+        syncConfig.autoSync = autoSyncToggle.checked;
+        saveSyncConfig();
+      });
+
+      syncNowBtn.addEventListener('click', () => {
+        const token = syncTokenInput.value.trim();
+        if (!token) {
+          showToast('请先输入 GitHub Token', 'warning');
+          syncTokenInput.focus();
+          return;
+        }
+        syncConfig.token = token;
+        syncConfig.gistId = syncGistIdInput.value.trim();
+        syncConfig.autoSync = autoSyncToggle.checked;
+        saveSyncConfig();
+        syncWithGitHub(false);
+      });
+
+      disconnectSyncBtn.addEventListener('click', () => {
+        syncConfig.token = '';
+        syncConfig.gistId = '';
+        syncConfig.lastSyncAt = null;
+        syncTokenInput.value = '';
+        syncGistIdInput.value = '';
+        saveSyncConfig();
+        updateSyncUI('idle');
+        showToast('已断开云同步（本地笔记已保留）', 'info');
+      });
+
+      exportJsonBtn.addEventListener('click', () => {
+        try {
+          const payload = JSON.stringify({
+            version: 1,
+            exportedAt: Date.now(),
+            notes,
+            deletedNotes: syncConfig.deletedNotes || {}
+          }, null, 2);
+          const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `双语笔记本备份_${formatDateTime(Date.now()).slice(0, 10)}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('已导出 JSON 备份文件', 'success');
+        } catch (e) {
+          showToast('导出失败', 'error');
+        }
+      });
+
+      importJsonInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '{}'));
+            const incomingNotes = Array.isArray(parsed) ? parsed : (parsed.notes || []);
+            const incomingDeleted = Array.isArray(parsed) ? {} : (parsed.deletedNotes || {});
+            const merged = mergeNotesData(notes, syncConfig.deletedNotes, incomingNotes, incomingDeleted);
+            notes = merged.notes;
+            syncConfig.deletedNotes = merged.deletedNotes;
+            saveToStorage();
+            saveSyncConfig();
+            if (!activeNoteId || !notes.find(n => n.id === activeNoteId)) {
+              activeNoteId = notes.length > 0 ? notes[0].id : null;
+            }
+            renderSidebar();
+            renderEditor();
+            triggerAutoSync();
+            showToast(`导入成功！当前共 ${notes.length} 条笔记`, 'success');
+          } catch (err) {
+            showToast('文件格式不正确，请选择导出的 .json 备份', 'error');
+          }
+          importJsonInput.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          checkDueReminders();
+          if (syncConfig.token && syncConfig.autoSync) {
+            syncWithGitHub(true);
+          }
+        }
+      });
+
+      // Init
+      injectWebManifest();
+      loadSettings();
+      loadSyncConfig();
+      loadNotes();
+      if (notes.length > 0) {
+        activeNoteId = notes[0].id;
+      }
+      updateNotifyButton();
+      renderSidebar();
+      renderEditor();
+      liveClock.textContent = formatDateTime(Date.now()).slice(11);
+      checkDueReminders();
+      if (syncConfig.token && syncConfig.autoSync) {
+        syncWithGitHub(true);
+      }
+      setInterval(checkDueReminders, 10000);
+    })();
+  </script>
+</body>
+</html>
