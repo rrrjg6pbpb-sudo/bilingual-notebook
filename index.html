@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="双语笔记本">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f59e0b">
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23f59e0b'/%3E%3Ctext x='90' y='112' font-size='76' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23f59e0b'/%3E%3Ctext x='90' y='112' font-size='76' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E">
+  <title>双语记忆笔记本 · 艾宾浩斯间隔复习</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: #f6f5f1;
+      color: #1c1917;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d6d3d1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a8a29e;
+    }
+
+    /* Masking curtain effect */
+    .mask-curtain {
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(245, 245, 244, 0.94),
+        rgba(245, 245, 244, 0.94) 12px,
+        rgba(231, 229, 228, 0.94) 12px,
+        rgba(231, 229, 228, 0.94) 24px
+      );
+    }
+
+    .textarea-memo {
+      resize: none;
+      line-height: 1.75;
+    }
+    .textarea-memo:focus {
+      outline: none;
+    }
+
+    @keyframes pulse-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    .animate-pulse-soft {
+      animation: pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0, 0, 0, 0);white-space:nowrap;border-width:0}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0px}.bottom-4{bottom:1rem}.left-3{left:0.75rem}.right-4{right:1rem}.top-1\/2{top:50%}.z-10{z-index:10}.z-20{z-index:20}.z-50{z-index:50}.mx-0\.5{margin-left:0.125rem;margin-right:0.125rem}.mb-1{margin-bottom:0.25rem}.mb-1\.5{margin-bottom:0.375rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mt-4{margin-top:1rem}.mb-0\.5{margin-bottom:0.125rem}.mb-2{margin-bottom:0.5rem}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-1\.5{height:0.375rem}.h-11{height:2.75rem}.h-14{height:3.5rem}.h-2{height:0.5rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-8{height:2rem}.h-9{height:2.25rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-\[90vh\]{max-height:90vh}.min-h-0{min-height:0px}.min-h-\[220px\]{min-height:220px}.min-h-\[420px\]{min-height:420px}.w-1\.5{width:0.375rem}.w-11{width:2.75rem}.w-2{width:0.5rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-full{width:100%}.w-px{width:1px}.w-screen{width:100vw}.min-w-0{min-width:0px}.max-w-\[220px\]{max-width:220px}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.translate-y-2{--tw-translate-y:0.5rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;user-select:none}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-none{border-style:none}.border-amber-200{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-amber-200\/80{border-color:rgb(253 230 138 / 0.8)}.border-rose-200{--tw-border-opacity:1;border-color:rgb(254 205 211 / var(--tw-border-opacity, 1))}.border-stone-100{--tw-border-opacity:1;border-color:rgb(245 245 244 / var(--tw-border-opacity, 1))}.border-stone-200{--tw-border-opacity:1;border-color:rgb(231 229 228 / var(--tw-border-opacity, 1))}.border-stone-200\/70{border-color:rgb(231 229 228 / 0.7)}.border-stone-200\/80{border-color:rgb(231 229 228 / 0.8)}.border-stone-200\/90{border-color:rgb(231 229 228 / 0.9)}.border-stone-300{--tw-border-opacity:1;border-color:rgb(214 211 209 / var(--tw-border-opacity, 1))}.border-amber-400{--tw-border-opacity:1;border-color:rgb(251 191 36 / var(--tw-border-opacity, 1))}.border-rose-200\/80{border-color:rgb(254 205 211 / 0.8)}.border-rose-300{--tw-border-opacity:1;border-color:rgb(253 164 175 / var(--tw-border-opacity, 1))}.bg-\[\#f6f5f1\]{--tw-bg-opacity:1;background-color:rgb(246 245 241 / var(--tw-bg-opacity, 1))}.bg-\[\#faf9f6\]{--tw-bg-opacity:1;background-color:rgb(250 249 246 / var(--tw-bg-opacity, 1))}.bg-\[\#fbfaf7\]{--tw-bg-opacity:1;background-color:rgb(251 250 247 / var(--tw-bg-opacity, 1))}.bg-amber-50{--tw-bg-opacity:1;background-color:rgb(255 251 235 / var(--tw-bg-opacity, 1))}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.bg-amber-600{--tw-bg-opacity:1;background-color:rgb(217 119 6 / var(--tw-bg-opacity, 1))}.bg-indigo-50{--tw-bg-opacity:1;background-color:rgb(238 242 255 / var(--tw-bg-opacity, 1))}.bg-indigo-500{--tw-bg-opacity:1;background-color:rgb(99 102 241 / var(--tw-bg-opacity, 1))}.bg-rose-100{--tw-bg-opacity:1;background-color:rgb(255 228 230 / var(--tw-bg-opacity, 1))}.bg-rose-50{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.bg-rose-500{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.bg-rose-600{--tw-bg-opacity:1;background-color:rgb(225 29 72 / var(--tw-bg-opacity, 1))}.bg-stone-100{--tw-bg-opacity:1;background-color:rgb(245 245 244 / var(--tw-bg-opacity, 1))}.bg-stone-200{--tw-bg-opacity:1;background-color:rgb(231 229 228 / var(--tw-bg-opacity, 1))}.bg-stone-300{--tw-bg-opacity:1;background-color:rgb(214 211 209 / var(--tw-bg-opacity, 1))}.bg-stone-50{--tw-bg-opacity:1;background-color:rgb(250 250 249 / var(--tw-bg-opacity, 1))}.bg-stone-50\/60{background-color:rgb(250 250 249 / 0.6)}.bg-stone-900{--tw-bg-opacity:1;background-color:rgb(28 25 23 / var(--tw-bg-opacity, 1))}.bg-stone-900\/40{background-color:rgb(28 25 23 / 0.4)}.bg-stone-900\/45{background-color:rgb(28 25 23 / 0.45)}.bg-transparent{background-color:transparent}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/50{background-color:rgb(255 255 255 / 0.5)}.bg-white\/60{background-color:rgb(255 255 255 / 0.6)}.bg-rose-50\/40{background-color:rgb(255 241 242 / 0.4)}.bg-white\/70{background-color:rgb(255 255 255 / 0.7)}.p-0\.5{padding:0.125rem}.p-1\.5{padding:0.375rem}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.pb-0\.5{padding-bottom:0.125rem}.pl-9{padding-left:2.25rem}.pr-3{padding-right:0.75rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.text-left{text-align:left}.text-center{text-align:center}.text-\[11px\]{font-size:11px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-\[10px\]{font-size:10px}.font-medium{font-weight:500}.font-semibold{font-weight:600}.tabular-nums{--tw-numeric-spacing:tabular-nums;font-variant-numeric:var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction)}.leading-relaxed{line-height:1.625}.tracking-wide{letter-spacing:0.025em}.text-amber-600{--tw-text-opacity:1;color:rgb(217 119 6 / var(--tw-text-opacity, 1))}.text-amber-700{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}.text-amber-700\/90{color:rgb(180 83 9 / 0.9)}.text-amber-800{--tw-text-opacity:1;color:rgb(146 64 14 / var(--tw-text-opacity, 1))}.text-amber-900{--tw-text-opacity:1;color:rgb(120 53 15 / var(--tw-text-opacity, 1))}.text-indigo-600{--tw-text-opacity:1;color:rgb(79 70 229 / var(--tw-text-opacity, 1))}.text-indigo-700{--tw-text-opacity:1;color:rgb(67 56 202 / var(--tw-text-opacity, 1))}.text-rose-600{--tw-text-opacity:1;color:rgb(225 29 72 / var(--tw-text-opacity, 1))}.text-rose-700{--tw-text-opacity:1;color:rgb(190 18 60 / var(--tw-text-opacity, 1))}.text-stone-400{--tw-text-opacity:1;color:rgb(168 162 158 / var(--tw-text-opacity, 1))}.text-stone-500{--tw-text-opacity:1;color:rgb(120 113 108 / var(--tw-text-opacity, 1))}.text-stone-600{--tw-text-opacity:1;color:rgb(87 83 78 / var(--tw-text-opacity, 1))}.text-stone-700{--tw-text-opacity:1;color:rgb(68 64 60 / var(--tw-text-opacity, 1))}.text-stone-800{--tw-text-opacity:1;color:rgb(41 37 36 / var(--tw-text-opacity, 1))}.text-stone-900{--tw-text-opacity:1;color:rgb(28 25 23 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-indigo-700\/90{color:rgb(67 56 202 / 0.9)}.opacity-0{opacity:0}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.ring-2{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.ring-amber-500\/15{--tw-ring-color:rgb(245 158 11 / 0.15)}.backdrop-blur-\[2px\]{--tw-backdrop-blur:blur(2px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-colors{transition-property:color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.duration-300{transition-duration:300ms}.placeholder\:text-stone-400::placeholder{--tw-text-opacity:1;color:rgb(168 162 158 / var(--tw-text-opacity, 1))}.after\:absolute::after{content:var(--tw-content);position:absolute}.after\:left-\[2px\]::after{content:var(--tw-content);left:2px}.after\:top-\[2px\]::after{content:var(--tw-content);top:2px}.after\:h-4::after{content:var(--tw-content);height:1rem}.after\:w-4::after{content:var(--tw-content);width:1rem}.after\:rounded-full::after{content:var(--tw-content);border-radius:9999px}.after\:bg-white::after{content:var(--tw-content);--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.after\:transition-all::after{content:var(--tw-content);transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.after\:content-\[\'\'\]::after{--tw-content:'';content:var(--tw-content)}.hover\:border-rose-300:hover{--tw-border-opacity:1;border-color:rgb(253 164 175 / var(--tw-border-opacity, 1))}.hover\:border-stone-300:hover{--tw-border-opacity:1;border-color:rgb(214 211 209 / var(--tw-border-opacity, 1))}.hover\:bg-amber-100:hover{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-600:hover{--tw-bg-opacity:1;background-color:rgb(217 119 6 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-700:hover{--tw-bg-opacity:1;background-color:rgb(180 83 9 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-50:hover{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-700:hover{--tw-bg-opacity:1;background-color:rgb(190 18 60 / var(--tw-bg-opacity, 1))}.hover\:bg-stone-100:hover{--tw-bg-opacity:1;background-color:rgb(245 245 244 / var(--tw-bg-opacity, 1))}.hover\:bg-stone-200:hover{--tw-bg-opacity:1;background-color:rgb(231 229 228 / var(--tw-bg-opacity, 1))}.hover\:bg-stone-200\/60:hover{background-color:rgb(231 229 228 / 0.6)}.hover\:bg-stone-50:hover{--tw-bg-opacity:1;background-color:rgb(250 250 249 / var(--tw-bg-opacity, 1))}.hover\:bg-stone-800:hover{--tw-bg-opacity:1;background-color:rgb(41 37 36 / var(--tw-bg-opacity, 1))}.hover\:bg-white:hover{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.hover\:text-rose-600:hover{--tw-text-opacity:1;color:rgb(225 29 72 / var(--tw-text-opacity, 1))}.hover\:text-stone-700:hover{--tw-text-opacity:1;color:rgb(68 64 60 / var(--tw-text-opacity, 1))}.hover\:text-stone-900:hover{--tw-text-opacity:1;color:rgb(28 25 23 / var(--tw-text-opacity, 1))}.focus\:border-amber-500:focus{--tw-border-opacity:1;border-color:rgb(245 158 11 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-amber-500\/30:focus{--tw-ring-color:rgb(245 158 11 / 0.3)}.peer:checked ~ .peer-checked\:bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.peer:checked ~ .peer-checked\:after\:translate-x-full::after{content:var(--tw-content);--tw-translate-x:100%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.peer:focus ~ .peer-focus\:outline-none{outline:2px solid transparent;outline-offset:2px}@media (min-width: 640px){.sm\:ml-2{margin-left:0.5rem}.sm\:block{display:block}.sm\:inline{display:inline}.sm\:gap-2{gap:0.5rem}.sm\:gap-4{gap:1rem}.sm\:p-4{padding:1rem}.sm\:px-3{padding-left:0.75rem;padding-right:0.75rem}.sm\:text-\[15px\]{font-size:15px}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}}@media (min-width: 768px){.md\:static{position:static}.md\:hidden{display:none}.md\:min-h-0{min-height:0px}.md\:w-80{width:20rem}.md\:translate-x-0{--tw-translate-x:0px;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.md\:overflow-hidden{overflow:hidden}}@media (min-width: 1024px){.lg\:w-96{width:24rem}}</style><link rel="manifest" href="blob:https://55vxze68i9yvk6v3jrobja29z64959mj173m2fnyo7z5mbhham-h1039199418.scf.usercontent.goog/d21bacb3-0435-4c2d-a1e4-d1c5f3326a08"></head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- Top Header -->
+  <header class="h-14 shrink-0 bg-white border-b border-stone-200 px-4 flex items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="mobileMenuBtn" type="button" class="md:hidden p-2 rounded-lg text-stone-600 hover:bg-stone-100 transition-colors" aria-label="切换笔记列表">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="panel-left" class="lucide lucide-panel-left w-5 h-5"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path></svg>
+      </button>
+      <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-sm shrink-0">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="book-open-check" class="lucide lucide-book-open-check w-4 h-4"><path d="M12 21V7"></path><path d="m16 12 2 2 4-4"></path><path d="M22 6V4a1 1 0 0 0-1-1h-5a4 4 0 0 0-4 4 4 4 0 0 0-4-4H3a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h6a3 3 0 0 1 3 3 3 3 0 0 1 3-3h6a1 1 0 0 0 1-1v-1.3"></path></svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-semibold text-stone-900 truncate">双语记忆笔记本</h1>
+      </div>
+      <span id="dueHeaderBadge" class="items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 shrink-0 inline-flex">
+        <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+        <span id="dueHeaderText">3 条待复习</span>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="installPhoneBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors" title="将应用装入手机主屏幕并配置每2小时提醒">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="smartphone" class="lucide lucide-smartphone w-3.5 h-3.5"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg>
+        <span>装入手机</span>
+      </button>
+      <button id="notifyPermBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-stone-600 bg-stone-100 hover:bg-stone-200 transition-colors" title="开启复习提醒通知">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="bell" class="lucide lucide-bell w-3.5 h-3.5"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+        <span id="notifyPermText" class="hidden sm:inline">通知已被禁用</span>
+      </button>
+      <button id="newNoteHeaderBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-stone-900 text-white hover:bg-stone-800 transition-colors shadow-sm">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="plus" class="lucide lucide-plus w-4 h-4"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+        <span>新建笔记</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Two-Column Workspace -->
+  <div class="flex-1 flex min-h-0 relative">
+
+    <!-- Left Column: Chronological Notes Sidebar -->
+    <aside id="sidebar" class="w-full md:w-80 lg:w-96 shrink-0 bg-[#fbfaf7] border-r border-stone-200 flex flex-col min-h-0 absolute md:static inset-0 z-10 transition-transform duration-200 md:translate-x-0">
+      <!-- Sidebar Controls -->
+      <div class="p-3 border-b border-stone-200/80 space-y-2.5 bg-white/60">
+        <div class="relative">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="search" class="lucide lucide-search w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+          <input id="searchInput" type="text" placeholder="搜索外语、母语或标题..." class="w-full pl-9 pr-3 py-1.5 text-sm bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all">
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center bg-stone-100 p-0.5 rounded-lg text-xs font-medium">
+            <button id="filterAllBtn" type="button" class="px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all">全部 (<span id="countAll">4</span>)</button>
+            <button id="filterDueBtn" type="button" class="px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all flex items-center gap-1">
+              <span>待复习</span>
+              <span id="countDue" class="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[11px] font-semibold">3</span>
+            </button>
+          </div>
+
+          <button id="sortOrderBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-200/60 transition-colors" title="切换时间排序">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="arrow-down-up" class="lucide lucide-arrow-down-up w-3.5 h-3.5"><path d="m3 16 4 4 4-4"></path><path d="M7 20V4"></path><path d="m21 8-4-4-4 4"></path><path d="M17 4v16"></path></svg>
+            <span id="sortOrderText">最新优先</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Chronological Note List -->
+      <div id="noteList" class="flex-1 overflow-y-auto p-2.5 space-y-2"><button type="button" class="w-full text-left p-3 rounded-xl border transition-all group bg-white/70 border-stone-200/80 hover:bg-white hover:border-stone-300">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">咖啡馆点单常用语</span>
+              <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-stone-100 text-stone-600 shrink-0">
+              5分钟后 · 10分钟
+            </span>
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">Je voudrais un café crème et un croissant, s’il vous plaît. C’est pour emporter ou sur place ?</p>
+            <p class="text-xs text-stone-500 truncate mb-2">请给我一杯拿铁（奶咖）和一个牛角包。 请问是带走还是堂食？ 笔记： - Je voudrais...：我想要……（比 Je veux 更礼貌） - pour emporter：外带 / sur place：堂食</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">法语</span>
+                <span class="tabular-nums">2026-12-15 23:50</span>
+              </div>
+              <span class="tabular-nums">0/8 轮</span>
+            </div>
+          </button><button type="button" class="w-full text-left p-3 rounded-xl border transition-all group bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">商务邮件：委婉催促回复</span>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+              应复习 (10分钟)
+            </span>
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">I am writing to follow up on my previous email regarding the Q3 budget proposal. Could you please let me know if you have any updates at your earliest convenience? Best regards, Alex</p>
+            <p class="text-xs text-stone-500 truncate mb-2">我写信是想跟进我上一封关于第三季度预算提案的邮件。 请问您方便时能否告知我最新进展？ 关键词： - follow up on：跟进 - at your earliest convenience：在您方便的时候（商务礼貌用语）</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">英语</span>
+                <span class="tabular-nums">2026-12-15 23:38</span>
+              </div>
+              <span class="tabular-nums">0/8 轮</span>
+            </div>
+          </button><button type="button" class="w-full text-left p-3 rounded-xl border transition-all group bg-rose-50/40 border-rose-200/80 hover:bg-white hover:border-rose-300">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">日常表达：一期一会与感谢</span>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+              应复习 (3天)
+            </span>
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">一期一会（いちごいちえ） 今日はお時間をいただき、誠にありがとうございました。またお会いできる日を楽しみにしています。</p>
+            <p class="text-xs text-stone-500 truncate mb-2">一生只有一次的相遇（珍惜每次相聚的机会）。 今天非常感谢您抽出宝贵时间。期待与您再次相见。 语法笔记： - お時間をいただく：承蒙您抽出时间（自谦表达） - 楽しみにしている：期待着……</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">日语</span>
+                <span class="tabular-nums">2026-12-12 21:53</span>
+              </div>
+              <span class="tabular-nums">2/8 轮</span>
+            </div>
+          </button><button type="button" class="w-full text-left p-3 rounded-xl border transition-all group bg-rose-50/40 border-rose-200/80 hover:bg-white hover:border-rose-300">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">地道短语：break the ice</span>
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+              应复习 (7天)
+            </span>
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">To break the ice Example: Telling a lighthearted joke is a great way to break the ice at a networking event.</p>
+            <p class="text-xs text-stone-500 truncate mb-2">打破僵局；破冰（让初次见面的人放松交流）。 例句：在社交聚会上讲个轻松的笑话是破冰的好方法。 记忆联想：把冰敲碎，大家就能顺畅沟通了。</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">英语</span>
+                <span class="tabular-nums">2026-12-07 23:53</span>
+              </div>
+              <span class="tabular-nums">3/8 轮</span>
+            </div>
+          </button></div>
+
+      <!-- Sidebar Footer Info -->
+      <div class="px-3 py-2 border-t border-stone-200/80 bg-white/50 text-[11px] text-stone-500 flex items-center justify-between">
+        <span>复习节点：10分 · 1/3/7/14/30/60/90天</span>
+        <span id="liveClock" class="tabular-nums font-medium text-stone-600">23:55</span>
+      </div>
+    </aside>
+
+    <!-- Right Column: Memo Editor & Bilingual Review Area -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#f6f5f1]">
+
+      <!-- Due Review Alert Banner (shows when selected note has due review OR another note is due) -->
+      <div id="reviewAlertBanner" class="shrink-0 px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs sm:text-sm text-amber-900 min-w-0">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="alarm-clock" class="lucide lucide-alarm-clock w-4 h-4 text-amber-600 shrink-0"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path><path d="M6.38 18.7 4 21"></path><path d="M17.64 18.67 20 21"></path></svg>
+          <div class="min-w-0">
+            <span id="reviewAlertText">已到达【10分钟】复习提醒！建议遮盖左侧或右侧进行回忆测试。</span>
+            <span id="repeatReminderHint" class="block sm:inline sm:ml-2 text-[11px] text-amber-700/90 font-medium">（未复习将每2小时提醒 · 下次约 1小时 后）</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="completeReviewBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="check-circle-2" class="lucide lucide-check-circle-2 w-3.5 h-3.5"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
+            <span>完成本次复习</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Editor Toolbar -->
+      <div class="shrink-0 bg-white border-b border-stone-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <!-- Left: Title & Language Tag -->
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <select id="langSelect" class="text-xs font-medium bg-stone-100 border border-stone-200 rounded-lg px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 shrink-0" aria-label="外语语种">
+            <option value="英语">英语 EN</option>
+            <option value="日语">日语 JP</option>
+            <option value="韩语">韩语 KR</option>
+            <option value="法语">法语 FR</option>
+            <option value="德语">德语 DE</option>
+            <option value="西班牙语">西班牙语 ES</option>
+            <option value="其他外语">其他外语</option>
+          </select>
+          <input id="noteTitleInput" type="text" placeholder="笔记主题 / 标题（可选，默认提取首行）" class="min-w-0 flex-1 text-sm font-medium text-stone-900 placeholder:text-stone-400 bg-transparent border-none focus:outline-none">
+        </div>
+
+        <!-- Right: Masking Controls & Save/Delete -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <!-- Mask Controls -->
+          <div class="inline-flex items-center bg-stone-100 p-0.5 rounded-lg border border-stone-200/70">
+            <button id="maskLeftBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium  transition-all text-stone-600 hover:text-stone-900" title="遮盖左侧外语区域，看母语回忆外语">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eye-off" class="lucide lucide-eye-off w-3.5 h-3.5"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+              <span>遮盖外语</span>
+            </button>
+            <button id="maskRightBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium  transition-all text-stone-600 hover:text-stone-900" title="遮盖右侧母语区域，看外语回忆母语">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eye-off" class="lucide lucide-eye-off w-3.5 h-3.5"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+              <span>遮盖母语</span>
+            </button>
+            <button id="maskNoneBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium  transition-all bg-white text-stone-900 shadow-sm" title="显示全部内容">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eye" class="lucide lucide-eye w-3.5 h-3.5"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <span class="hidden sm:inline">全部显示</span>
+            </button>
+          </div>
+
+          <div class="h-5 w-px bg-stone-200 mx-0.5 hidden sm:block"></div>
+
+          <button id="saveNoteBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors shadow-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="save" class="lucide lucide-save w-3.5 h-3.5"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"></path><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"></path><path d="M7 3v4a1 1 0 0 0 1 1h7"></path></svg>
+            <span id="saveNoteBtnText">保存修改</span>
+          </button>
+
+          <button id="deleteNoteBtn" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors" title="删除笔记">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" class="lucide lucide-trash-2 w-4 h-4"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path><line x1="10" x2="10" y1="11" y2="17"></line><line x1="14" x2="14" y1="11" y2="17"></line></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Review Timeline Strip (Visible for saved notes) -->
+      <div id="timelineStrip" class="shrink-0 bg-[#faf9f6] border-b border-stone-200 px-4 py-2">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="text-[11px] font-medium text-stone-500 flex items-center gap-1.5">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="calendar-clock" class="lucide lucide-calendar-clock w-3.5 h-3.5 text-stone-400"><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"></path><path d="M16 2v4"></path><path d="M8 2v4"></path><path d="M3 10h5"></path><path d="M17.5 17.5 16 16.3V14"></path><circle cx="16" cy="16" r="6"></circle></svg>
+            <span>保存时间：<span id="savedTimeDisplay" class="text-stone-700 font-semibold">2026-12-15 23:38</span></span>
+          </div>
+          <div id="nextReviewDisplay" class="text-[11px] font-medium text-stone-500">下次复习：1天（23小时后，2026-12-16 23:38）</div>
+        </div>
+        <div id="milestonePills" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><div title="提醒时间：2026-12-15 23:48" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-100 text-rose-700 border border-rose-300"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span><span>10分钟 · 应复习</span></div><div title="提醒时间：2026-12-16 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>1天</span></div><div title="提醒时间：2026-12-18 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>3天</span></div><div title="提醒时间：2026-12-22 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>7天</span></div><div title="提醒时间：2026-12-29 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>14天</span></div><div title="提醒时间：2027-01-14 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>30天</span></div><div title="提醒时间：2027-02-13 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>60天</span></div><div title="提醒时间：2027-03-15 23:38" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200"><span>90天</span></div></div>
+      </div>
+
+      <!-- Split Bilingual Memo Area -->
+      <div class="flex-1 p-3 sm:p-4 min-h-0 overflow-y-auto md:overflow-hidden">
+        <div class="h-full min-h-[420px] grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+
+          <!-- Left Pane: Foreign Language -->
+          <section class="relative bg-white rounded-xl border border-stone-200/90 shadow-sm flex flex-col min-h-[220px] md:min-h-0 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/60 shrink-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                <h2 class="text-xs font-semibold tracking-wide text-stone-700">外语填写区</h2>
+                <span id="foreignLangBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">英语</span>
+              </div>
+              <span id="foreignCharCount" class="text-[11px] text-stone-400 tabular-nums">184 字</span>
+            </div>
+
+            <div class="relative flex-1 flex flex-col min-h-0">
+              <textarea id="foreignTextarea" placeholder="在这里输入外语单词、例句、语法点或对话..." class="textarea-memo w-full h-full p-4 text-sm sm:text-[15px] text-stone-800 placeholder:text-stone-400 bg-transparent"></textarea>
+
+              <!-- Mask Overlay for Left (Foreign) -->
+              <div id="foreignMaskOverlay" class="hidden mask-curtain absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center select-none" style="opacity: 1;">
+                <div class="w-11 h-11 rounded-full bg-white shadow-sm border border-stone-200 flex items-center justify-center mb-3 text-indigo-600">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eye-off" class="lucide lucide-eye-off w-5 h-5"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+                </div>
+                <p class="text-sm font-semibold text-stone-800 mb-1">外语区已遮盖</p>
+                <p class="text-xs text-stone-500 mb-4 max-w-[220px]">看着右侧母语释义，尝试在脑中回想或默写对应的外语表达</p>
+                <div class="flex items-center gap-2">
+                  <button id="peekForeignBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 shadow-sm transition-colors">
+                    按住/点击偷看
+                  </button>
+                  <button id="unmaskForeignBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-colors">
+                    取消遮盖
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Pane: Native Language -->
+          <section class="relative bg-white rounded-xl border border-stone-200/90 shadow-sm flex flex-col min-h-[220px] md:min-h-0 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/60 shrink-0">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <h2 class="text-xs font-semibold tracking-wide text-stone-700">母语记录区</h2>
+                <span class="text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">中文释义 / 笔记</span>
+              </div>
+              <span id="nativeCharCount" class="text-[11px] text-stone-400 tabular-nums">114 字</span>
+            </div>
+
+            <div class="relative flex-1 flex flex-col min-h-0">
+              <textarea id="nativeTextarea" placeholder="在这里记录母语翻译、词义辨析、记忆技巧或使用场景..." class="textarea-memo w-full h-full p-4 text-sm sm:text-[15px] text-stone-800 placeholder:text-stone-400 bg-transparent"></textarea>
+
+              <!-- Mask Overlay for Right (Native) -->
+              <div id="nativeMaskOverlay" class="hidden mask-curtain absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center select-none" style="opacity: 1;">
+                <div class="w-11 h-11 rounded-full bg-white shadow-sm border border-stone-200 flex items-center justify-center mb-3 text-amber-600">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eye-off" class="lucide lucide-eye-off w-5 h-5"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+                </div>
+                <p class="text-sm font-semibold text-stone-800 mb-1">母语区已遮盖</p>
+                <p class="text-xs text-stone-500 mb-4 max-w-[220px]">看着左侧外语内容，回想它的母语含义与用法细节</p>
+                <div class="flex items-center gap-2">
+                  <button id="peekNativeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 shadow-sm transition-colors">
+                    按住/点击偷看
+                  </button>
+                  <button id="unmaskNativeBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 shadow-sm transition-colors">
+                    取消遮盖
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="deleteModal" class="hidden fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-sm w-full p-5">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-9 h-9 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="alert-triangle" class="lucide lucide-alert-triangle w-5 h-5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+        </div>
+        <div>
+          <h3 class="text-sm font-semibold text-stone-900">确认删除笔记？</h3>
+          <p class="text-xs text-stone-500">删除后无法恢复，复习提醒也将一并取消。</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 mt-4">
+        <button id="cancelDeleteBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-100 transition-colors">取消</button>
+        <button id="confirmDeleteBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install on Phone & 2-Hour Reminder Modal -->
+  <div id="installModal" class="fixed inset-0 z-50 bg-stone-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="smartphone" class="lucide lucide-smartphone w-5 h-5"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-stone-900">装入手机 &amp; 遗忘每2小时提醒</h3>
+            <p class="text-xs text-stone-500">添加到手机主屏幕，像独立 App 一样使用</p>
+          </div>
+        </div>
+        <button id="closeInstallModalBtn" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors" aria-label="关闭">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="x" class="lucide lucide-x w-4 h-4"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </div>
+
+      <!-- 2-Hour Repeat Notification Settings -->
+      <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold text-stone-800">忘记复习时每 2 小时重复通知</p>
+            <p class="text-[11px] text-stone-500">到达复习节点后若未点击“完成复习”，每 2 小时提醒一次</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="repeatToggle" type="checkbox" class="sr-only peer" checked="">
+            <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-2 border-t border-stone-200/70">
+          <div>
+            <p class="text-xs font-semibold text-stone-800">提醒提示音</p>
+            <p class="text-[11px] text-stone-500">触发提醒时播放轻柔提示音</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input id="soundToggle" type="checkbox" class="sr-only peer" checked="">
+            <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+          </label>
+        </div>
+
+        <div class="pt-1 flex items-center gap-2">
+          <button id="testNotifyBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="bell-ring" class="lucide lucide-bell-ring w-3.5 h-3.5 text-amber-600"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path><path d="M4 2C2.8 3.7 2 5.7 2 8"></path><path d="M22 8c0-2.3-.8-4.3-2-6"></path></svg>
+            <span>立即测试通知</span>
+          </button>
+          <button id="downloadHtmlBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="download" class="lucide lucide-download w-3.5 h-3.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line></svg>
+            <span>下载独立 HTML</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Phone Installation Steps -->
+      <div class="space-y-2.5 text-xs text-stone-600">
+        <div class="p-3 rounded-xl border border-stone-200 space-y-1">
+          <p class="font-semibold text-stone-800">iPhone (Safari 浏览器)</p>
+          <p>1. 用 Safari 打开本页面或托管后的 HTTPS 网址。</p>
+          <p>2. 点击底部工具栏的 <span class="font-medium text-stone-800">分享图标</span> → 选择 <span class="font-medium text-stone-800">“添加到主屏幕”</span>。</p>
+        </div>
+        <div class="p-3 rounded-xl border border-stone-200 space-y-1">
+          <p class="font-semibold text-stone-800">Android (Chrome / Edge 浏览器)</p>
+          <p>1. 点击右上角菜单 <span class="font-medium text-stone-800">⋮</span> → 选择 <span class="font-medium text-stone-800">“添加到主屏幕”</span> 或 <span class="font-medium text-stone-800">“安装应用”</span>。</p>
+        </div>
+        <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg p-2.5 leading-relaxed">
+          提示：请点击顶部“开启系统提醒”授权通知权限。保持应用在后台标签页打开时，每 2 小时会自动触发提醒；如果手机系统彻底杀掉浏览器后台进程，需将其部署到 HTTPS 网站并配合推送服务才能在完全关闭后唤醒。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'bilingual_ebbinghaus_notes_v1';
+      const SETTINGS_KEY = 'bilingual_ebbinghaus_settings_v1';
+      const REPEAT_REMINDER_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+      // Exact Spaced Repetition Intervals requested:
+      // 10分钟, 1天, 3天, 7天, 14天, 30天, 60天, 90天
+      const REVIEW_STAGES = [
+        { key: '10m', label: '10分钟', ms: 10 * 60 * 1000 },
+        { key: '1d',  label: '1天',    ms: 1 * 24 * 60 * 60 * 1000 },
+        { key: '3d',  label: '3天',    ms: 3 * 24 * 60 * 60 * 1000 },
+        { key: '7d',  label: '7天',    ms: 7 * 24 * 60 * 60 * 1000 },
+        { key: '14d', label: '14天',   ms: 14 * 24 * 60 * 60 * 1000 },
+        { key: '30d', label: '30天',   ms: 30 * 24 * 60 * 60 * 1000 },
+        { key: '60d', label: '60天',   ms: 60 * 24 * 60 * 60 * 1000 },
+        { key: '90d', label: '90天',   ms: 90 * 24 * 60 * 60 * 1000 }
+      ];
+
+      // App State
+      let notes = [];
+      let activeNoteId = null; // null means creating a brand new note
+      let filterMode = 'all'; // 'all' | 'due'
+      let sortOrder = 'desc'; // 'desc' (newest first) | 'asc' (oldest first)
+      let searchQuery = '';
+      let maskMode = 'none'; // 'none' | 'left' | 'right'
+      let notifiedKeys = new Set();
+      let settings = { repeatOverdueEnabled: true, soundEnabled: true };
+
+      // DOM Elements
+      const sidebar = document.getElementById('sidebar');
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const searchInput = document.getElementById('searchInput');
+      const filterAllBtn = document.getElementById('filterAllBtn');
+      const filterDueBtn = document.getElementById('filterDueBtn');
+      const countAll = document.getElementById('countAll');
+      const countDue = document.getElementById('countDue');
+      const sortOrderBtn = document.getElementById('sortOrderBtn');
+      const sortOrderText = document.getElementById('sortOrderText');
+      const noteList = document.getElementById('noteList');
+      const liveClock = document.getElementById('liveClock');
+
+      const dueHeaderBadge = document.getElementById('dueHeaderBadge');
+      const dueHeaderText = document.getElementById('dueHeaderText');
+      const notifyPermBtn = document.getElementById('notifyPermBtn');
+      const notifyPermText = document.getElementById('notifyPermText');
+      const newNoteHeaderBtn = document.getElementById('newNoteHeaderBtn');
+
+      const installPhoneBtn = document.getElementById('installPhoneBtn');
+      const installModal = document.getElementById('installModal');
+      const closeInstallModalBtn = document.getElementById('closeInstallModalBtn');
+      const repeatToggle = document.getElementById('repeatToggle');
+      const soundToggle = document.getElementById('soundToggle');
+      const testNotifyBtn = document.getElementById('testNotifyBtn');
+      const downloadHtmlBtn = document.getElementById('downloadHtmlBtn');
+
+      const reviewAlertBanner = document.getElementById('reviewAlertBanner');
+      const reviewAlertText = document.getElementById('reviewAlertText');
+      const repeatReminderHint = document.getElementById('repeatReminderHint');
+      const completeReviewBtn = document.getElementById('completeReviewBtn');
+
+      const langSelect = document.getElementById('langSelect');
+      const noteTitleInput = document.getElementById('noteTitleInput');
+      const maskLeftBtn = document.getElementById('maskLeftBtn');
+      const maskRightBtn = document.getElementById('maskRightBtn');
+      const maskNoneBtn = document.getElementById('maskNoneBtn');
+      const saveNoteBtn = document.getElementById('saveNoteBtn');
+      const saveNoteBtnText = document.getElementById('saveNoteBtnText');
+      const deleteNoteBtn = document.getElementById('deleteNoteBtn');
+
+      const timelineStrip = document.getElementById('timelineStrip');
+      const savedTimeDisplay = document.getElementById('savedTimeDisplay');
+      const nextReviewDisplay = document.getElementById('nextReviewDisplay');
+      const milestonePills = document.getElementById('milestonePills');
+
+      const foreignLangBadge = document.getElementById('foreignLangBadge');
+      const foreignCharCount = document.getElementById('foreignCharCount');
+      const foreignTextarea = document.getElementById('foreignTextarea');
+      const foreignMaskOverlay = document.getElementById('foreignMaskOverlay');
+      const peekForeignBtn = document.getElementById('peekForeignBtn');
+      const unmaskForeignBtn = document.getElementById('unmaskForeignBtn');
+
+      const nativeCharCount = document.getElementById('nativeCharCount');
+      const nativeTextarea = document.getElementById('nativeTextarea');
+      const nativeMaskOverlay = document.getElementById('nativeMaskOverlay');
+      const peekNativeBtn = document.getElementById('peekNativeBtn');
+      const unmaskNativeBtn = document.getElementById('unmaskNativeBtn');
+
+      const deleteModal = document.getElementById('deleteModal');
+      const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+      const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Helpers
+      function loadNotes() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              notes = parsed;
+              return;
+            }
+          }
+        } catch (e) {
+          // Ignore storage errors
+        }
+        // Seed initial sample notes so the user can immediately experience chronological sorting,
+        // due review reminders (10m, 1d, 3d, 7d...), and bilingual masking.
+        const now = Date.now();
+        notes = [
+          {
+            id: 'sample-1',
+            title: '商务邮件：委婉催促回复',
+            language: '英语',
+            foreignText: 'I am writing to follow up on my previous email regarding the Q3 budget proposal.\n\nCould you please let me know if you have any updates at your earliest convenience?\n\nBest regards,\nAlex',
+            nativeText: '我写信是想跟进我上一封关于第三季度预算提案的邮件。\n\n请问您方便时能否告知我最新进展？\n\n关键词：\n- follow up on：跟进\n- at your earliest convenience：在您方便的时候（商务礼貌用语）',
+            savedAt: now - 15 * 60 * 1000, // 15 mins ago -> 10分钟节点已到期！
+            completedStages: []
+          },
+          {
+            id: 'sample-2',
+            title: '日常表达：一期一会与感谢',
+            language: '日语',
+            foreignText: '一期一会（いちごいちえ）\n\n今日はお時間をいただき、誠にありがとうございました。またお会いできる日を楽しみにしています。',
+            nativeText: '一生只有一次的相遇（珍惜每次相聚的机会）。\n\n今天非常感谢您抽出宝贵时间。期待与您再次相见。\n\n语法笔记：\n- お時間をいただく：承蒙您抽出时间（自谦表达）\n- 楽しみにしている：期待着……',
+            savedAt: now - (3 * 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000), // 3天2小时前 -> 10m & 1d 已完成，3天已到期！
+            completedStages: ['10m', '1d']
+          },
+          {
+            id: 'sample-3',
+            title: '地道短语：break the ice',
+            language: '英语',
+            foreignText: 'To break the ice\n\nExample: Telling a lighthearted joke is a great way to break the ice at a networking event.',
+            nativeText: '打破僵局；破冰（让初次见面的人放松交流）。\n\n例句：在社交聚会上讲个轻松的笑话是破冰的好方法。\n\n记忆联想：把冰敲碎，大家就能顺畅沟通了。',
+            savedAt: now - (8 * 24 * 60 * 60 * 1000), // 8天前 -> 10m, 1d, 3d 已完成，7天已到期
+            completedStages: ['10m', '1d', '3d']
+          },
+          {
+            id: 'sample-4',
+            title: '咖啡馆点单常用语',
+            language: '法语',
+            foreignText: 'Je voudrais un café crème et un croissant, s’il vous plaît.\n\nC’est pour emporter ou sur place ?',
+            nativeText: '请给我一杯拿铁（奶咖）和一个牛角包。\n\n请问是带走还是堂食？\n\n笔记：\n- Je voudrais...：我想要……（比 Je veux 更礼貌）\n- pour emporter：外带 / sur place：堂食',
+            savedAt: now - 3 * 60 * 1000, // 3分钟前 -> 10分钟节点倒计时中
+            completedStages: []
+          }
+        ];
+        saveToStorage();
+      }
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(SETTINGS_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            settings = {
+              repeatOverdueEnabled: parsed.repeatOverdueEnabled !== false,
+              soundEnabled: parsed.soundEnabled !== false
+            };
+          }
+        } catch (e) {}
+        repeatToggle.checked = settings.repeatOverdueEnabled;
+        soundToggle.checked = settings.soundEnabled;
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        } catch (e) {}
+      }
+
+      function saveToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        } catch (e) {
+          // Ignore storage errors
+        }
+      }
+
+      function playGentleChime() {
+        if (!settings.soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.36);
+        } catch (e) {}
+      }
+
+      function injectWebManifest() {
+        try {
+          const manifest = {
+            name: '双语记忆笔记本',
+            short_name: '双语笔记本',
+            description: '外语与母语双栏对照记忆笔记本，支持艾宾浩斯间隔复习与每2小时遗忘提醒',
+            start_url: '.',
+            display: 'standalone',
+            background_color: '#f6f5f1',
+            theme_color: '#f59e0b',
+            icons: [
+              {
+                src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%23f59e0b'/%3E%3Ctext x='96' y='120' font-size='82' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E记%3C/text%3E%3C/svg%3E",
+                sizes: '192x192',
+                type: 'image/svg+xml'
+              }
+            ]
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+          const link = document.createElement('link');
+          link.rel = 'manifest';
+          link.href = URL.createObjectURL(blob);
+          document.head.appendChild(link);
+        } catch (e) {}
+      }
+
+      function formatDateTime(ts) {
+        const d = new Date(ts);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        return `${y}-${m}-${day} ${hh}:${mm}`;
+      }
+
+      function formatRelativeDuration(ms) {
+        const abs = Math.abs(ms);
+        const mins = Math.floor(abs / 60000);
+        if (mins < 1) return '不到1分钟';
+        if (mins < 60) return `${mins}分钟`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `${hours}小时`;
+        const days = Math.floor(hours / 24);
+        return `${days}天`;
+      }
+
+      function getNoteReviewStatus(note, now = Date.now()) {
+        const completed = new Set(note.completedStages || []);
+        const dueStages = [];
+        let nextStage = null;
+
+        for (const stage of REVIEW_STAGES) {
+          const dueAt = note.savedAt + stage.ms;
+          const isDone = completed.has(stage.key);
+          if (!isDone) {
+            if (now >= dueAt) {
+              dueStages.push({ ...stage, dueAt });
+            } else if (!nextStage) {
+              nextStage = { ...stage, dueAt };
+            }
+          }
+        }
+
+        return {
+          dueStages,
+          isDue: dueStages.length > 0,
+          nextStage,
+          completedCount: completed.size,
+          totalStages: REVIEW_STAGES.length
+        };
+      }
+
+      function deriveTitle(note) {
+        if (note.title && note.title.trim()) return note.title.trim();
+        const firstForeign = (note.foreignText || '').split('\n').find(l => l.trim());
+        if (firstForeign) return firstForeign.trim().slice(0, 28);
+        const firstNative = (note.nativeText || '').split('\n').find(l => l.trim());
+        if (firstNative) return firstNative.trim().slice(0, 28);
+        return '无标题笔记';
+      }
+
+      function showToast(message, type = 'info') {
+        const el = document.createElement('div');
+        const colors = {
+          success: 'bg-emerald-600 text-white',
+          warning: 'bg-amber-600 text-white',
+          error: 'bg-rose-600 text-white',
+          info: 'bg-stone-900 text-white'
+        };
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        toastContainer.appendChild(el);
+        requestAnimationFrame(() => {
+          el.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          el.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      }
+
+      // Render Functions
+      function renderSidebar() {
+        const now = Date.now();
+        let dueTotal = 0;
+        notes.forEach(n => {
+          if (getNoteReviewStatus(n, now).isDue) dueTotal++;
+        });
+
+        countAll.textContent = notes.length;
+        countDue.textContent = dueTotal;
+
+        if (dueTotal > 0) {
+          dueHeaderBadge.classList.remove('hidden');
+          dueHeaderBadge.classList.add('inline-flex');
+          dueHeaderText.textContent = `${dueTotal} 条待复习`;
+        } else {
+          dueHeaderBadge.classList.add('hidden');
+          dueHeaderBadge.classList.remove('inline-flex');
+        }
+
+        // Filter & Sort
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = notes.filter(n => {
+          const status = getNoteReviewStatus(n, now);
+          if (filterMode === 'due' && !status.isDue) return false;
+          if (!q) return true;
+          return (
+            (n.title || '').toLowerCase().includes(q) ||
+            (n.foreignText || '').toLowerCase().includes(q) ||
+            (n.nativeText || '').toLowerCase().includes(q) ||
+            (n.language || '').toLowerCase().includes(q)
+          );
+        });
+
+        filtered.sort((a, b) => sortOrder === 'desc' ? b.savedAt - a.savedAt : a.savedAt - b.savedAt);
+
+        noteList.innerHTML = '';
+
+        if (filtered.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'py-12 px-4 text-center text-stone-400';
+          empty.innerHTML = `
+            <div class="w-10 h-10 rounded-full bg-stone-100 mx-auto mb-2.5 flex items-center justify-center text-stone-400">
+              <i data-lucide="${filterMode === 'due' ? 'check-check' : 'notebook-pen'}" class="w-5 h-5"></i>
+            </div>
+            <p class="text-xs font-medium text-stone-500">${filterMode === 'due' ? '太棒了！暂无待复习笔记' : '暂无匹配的笔记'}</p>
+          `;
+          noteList.appendChild(empty);
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        filtered.forEach(note => {
+          const status = getNoteReviewStatus(note, now);
+          const isSelected = note.id === activeNoteId;
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `w-full text-left p-3 rounded-xl border transition-all group ${
+            isSelected
+              ? 'bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm'
+              : status.isDue
+                ? 'bg-rose-50/40 border-rose-200/80 hover:bg-white hover:border-rose-300'
+                : 'bg-white/70 border-stone-200/80 hover:bg-white hover:border-stone-300'
+          }`;
+
+          let statusPill = '';
+          if (status.isDue) {
+            const latestDue = status.dueStages[status.dueStages.length - 1];
+            statusPill = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-700 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span>
+              应复习 (${latestDue.label})
+            </span>`;
+          } else if (status.nextStage) {
+            const remain = status.nextStage.dueAt - now;
+            statusPill = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-stone-100 text-stone-600 shrink-0">
+              ${formatRelativeDuration(remain)}后 · ${status.nextStage.label}
+            </span>`;
+          } else {
+            statusPill = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50 text-emerald-700 shrink-0">
+              全部完成 ✓
+            </span>`;
+          }
+
+          const titleText = escapeHtml(deriveTitle(note));
+          const foreignPreview = escapeHtml((note.foreignText || '').replace(/\s+/g, ' ').trim() || '（未填写外语）');
+          const nativePreview = escapeHtml((note.nativeText || '').replace(/\s+/g, ' ').trim() || '（未填写母语）');
+
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <span class="text-xs font-semibold text-stone-900 truncate">${titleText}</span>
+              ${statusPill}
+            </div>
+            <p class="text-xs text-indigo-700/90 truncate mb-0.5">${foreignPreview}</p>
+            <p class="text-xs text-stone-500 truncate mb-2">${nativePreview}</p>
+            <div class="flex items-center justify-between text-[10px] text-stone-400">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded bg-stone-100 text-stone-600 font-medium">${escapeHtml(note.language || '英语')}</span>
+                <span class="tabular-nums">${formatDateTime(note.savedAt)}</span>
+              </div>
+              <span class="tabular-nums">${status.completedCount}/${status.totalStages} 轮</span>
+            </div>
+          `;
+
+          card.addEventListener('click', () => {
+            selectNote(note.id);
+            if (window.innerWidth < 768) {
+              sidebar.classList.add('-translate-x-full');
+            }
+          });
+
+          noteList.appendChild(card);
+        });
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderEditor() {
+        const note = notes.find(n => n.id === activeNoteId);
+
+        if (!note) {
+          // New note mode
+          saveNoteBtnText.textContent = '保存笔记';
+          deleteNoteBtn.classList.add('hidden');
+          timelineStrip.classList.add('hidden');
+          reviewAlertBanner.classList.add('hidden');
+          foreignLangBadge.textContent = langSelect.value;
+          updateCharCounts();
+          applyMaskState();
+          return;
+        }
+
+        // Existing note mode
+        saveNoteBtnText.textContent = '保存修改';
+        deleteNoteBtn.classList.remove('hidden');
+        timelineStrip.classList.remove('hidden');
+
+        langSelect.value = note.language || '英语';
+        foreignLangBadge.textContent = langSelect.value;
+        noteTitleInput.value = note.title || '';
+        foreignTextarea.value = note.foreignText || '';
+        nativeTextarea.value = note.nativeText || '';
+
+        savedTimeDisplay.textContent = formatDateTime(note.savedAt);
+
+        const now = Date.now();
+        const status = getNoteReviewStatus(note, now);
+        const completedSet = new Set(note.completedStages || []);
+
+        if (status.isDue) {
+          const stageNames = status.dueStages.map(s => s.label).join('、');
+          reviewAlertText.textContent = `已到达【${stageNames}】复习提醒！建议遮盖左侧或右侧进行回忆测试。`;
+          if (settings.repeatOverdueEnabled) {
+            const last = note.lastRemindedAt || now;
+            const nextIn = Math.max(0, (last + REPEAT_REMINDER_MS) - now);
+            repeatReminderHint.textContent = nextIn > 0
+              ? `（未复习将每2小时提醒 · 下次约 ${formatRelativeDuration(nextIn)} 后）`
+              : '（未复习将每2小时重复提醒）';
+          } else {
+            repeatReminderHint.textContent = '';
+          }
+          reviewAlertBanner.classList.remove('hidden');
+        } else {
+          reviewAlertBanner.classList.add('hidden');
+        }
+
+        if (status.nextStage) {
+          const remain = status.nextStage.dueAt - now;
+          nextReviewDisplay.textContent = `下次复习：${status.nextStage.label}（${formatRelativeDuration(remain)}后，${formatDateTime(status.nextStage.dueAt)}）`;
+        } else if (status.isDue) {
+          nextReviewDisplay.textContent = '当前有待完成的复习节点';
+        } else {
+          nextReviewDisplay.textContent = '已完成全部 8 轮记忆复习！';
+        }
+
+        // Render milestone pills
+        milestonePills.innerHTML = '';
+        REVIEW_STAGES.forEach(stage => {
+          const dueAt = note.savedAt + stage.ms;
+          const isDone = completedSet.has(stage.key);
+          const isDue = !isDone && now >= dueAt;
+
+          const pill = document.createElement('div');
+          pill.title = `提醒时间：${formatDateTime(dueAt)}`;
+          if (isDone) {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80';
+            pill.innerHTML = `<i data-lucide="check" class="w-3 h-3"></i><span>${stage.label}</span>`;
+          } else if (isDue) {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-100 text-rose-700 border border-rose-300';
+            pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse-soft"></span><span>${stage.label} · 应复习</span>`;
+          } else {
+            pill.className = 'shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-stone-500 border border-stone-200';
+            pill.innerHTML = `<span>${stage.label}</span>`;
+          }
+          milestonePills.appendChild(pill);
+        });
+
+        updateCharCounts();
+        applyMaskState();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function applyMaskState() {
+        // Update mask button styles
+        const activeClass = 'bg-white text-stone-900 shadow-sm';
+        const inactiveClass = 'text-stone-600 hover:text-stone-900';
+
+        [maskLeftBtn, maskRightBtn, maskNoneBtn].forEach(btn => {
+          btn.className = btn.className
+            .replace(activeClass, '')
+            .replace(inactiveClass, '')
+            .trim() + ' ' + inactiveClass;
+        });
+
+        if (maskMode === 'left') {
+          maskLeftBtn.className = maskLeftBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.remove('hidden');
+          nativeMaskOverlay.classList.add('hidden');
+        } else if (maskMode === 'right') {
+          maskRightBtn.className = maskRightBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.add('hidden');
+          nativeMaskOverlay.classList.remove('hidden');
+        } else {
+          maskNoneBtn.className = maskNoneBtn.className.replace(inactiveClass, activeClass);
+          foreignMaskOverlay.classList.add('hidden');
+          nativeMaskOverlay.classList.add('hidden');
+        }
+      }
+
+      function updateCharCounts() {
+        foreignCharCount.textContent = `${foreignTextarea.value.length} 字`;
+        nativeCharCount.textContent = `${nativeTextarea.value.length} 字`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // Actions
+      function startNewNote() {
+        activeNoteId = null;
+        maskMode = 'none';
+        noteTitleInput.value = '';
+        foreignTextarea.value = '';
+        nativeTextarea.value = '';
+        renderSidebar();
+        renderEditor();
+        foreignTextarea.focus();
+        if (window.innerWidth < 768) {
+          sidebar.classList.add('-translate-x-full');
+        }
+      }
+
+      function selectNote(id) {
+        activeNoteId = id;
+        maskMode = 'none';
+        renderSidebar();
+        renderEditor();
+      }
+
+      function handleSaveNote() {
+        const foreign = foreignTextarea.value.trim();
+        const native = nativeTextarea.value.trim();
+        const title = noteTitleInput.value.trim();
+        const language = langSelect.value;
+
+        if (!foreign && !native) {
+          showToast('请至少填写外语或母语内容后再保存', 'warning');
+          foreignTextarea.focus();
+          return;
+        }
+
+        if (activeNoteId) {
+          const idx = notes.findIndex(n => n.id === activeNoteId);
+          if (idx !== -1) {
+            notes[idx] = {
+              ...notes[idx],
+              title,
+              language,
+              foreignText: foreignTextarea.value,
+              nativeText: nativeTextarea.value
+            };
+            saveToStorage();
+            renderSidebar();
+            renderEditor();
+            showToast('笔记已更新', 'success');
+            return;
+          }
+        }
+
+        const newNote = {
+          id: 'note-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          title,
+          language,
+          foreignText: foreignTextarea.value,
+          nativeText: nativeTextarea.value,
+          savedAt: Date.now(),
+          completedStages: []
+        };
+        notes.unshift(newNote);
+        activeNoteId = newNote.id;
+        saveToStorage();
+        renderSidebar();
+        renderEditor();
+        showToast('已保存！将在 10分钟、1天、3天… 提醒您复习', 'success');
+      }
+
+      function handleCompleteReview() {
+        const note = notes.find(n => n.id === activeNoteId);
+        if (!note) return;
+        const status = getNoteReviewStatus(note, Date.now());
+        if (!status.isDue) return;
+
+        const completed = new Set(note.completedStages || []);
+        status.dueStages.forEach(s => completed.add(s.key));
+        note.completedStages = Array.from(completed);
+        note.lastRemindedAt = null;
+
+        saveToStorage();
+        renderSidebar();
+        renderEditor();
+        showToast('已完成本轮复习记录！', 'success');
+      }
+
+      function handleDeleteNote() {
+        if (!activeNoteId) return;
+        deleteModal.classList.remove('hidden');
+      }
+
+      function confirmDelete() {
+        notes = notes.filter(n => n.id !== activeNoteId);
+        activeNoteId = notes.length > 0 ? notes[0].id : null;
+        deleteModal.classList.add('hidden');
+        saveToStorage();
+        if (!activeNoteId) {
+          startNewNote();
+        } else {
+          renderSidebar();
+          renderEditor();
+        }
+        showToast('笔记已删除', 'info');
+      }
+
+      function sendSystemNotification(title, body) {
+        playGentleChime();
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification(title, { body });
+          } catch (e) {}
+        }
+      }
+
+      // Browser Notification & Live 2-Hour Repeat Check Loop
+      function checkDueReminders() {
+        const now = Date.now();
+        liveClock.textContent = formatDateTime(now).slice(11);
+
+        let newDueFound = false;
+        let stateUpdated = false;
+        const repeatQueue = [];
+
+        notes.forEach(note => {
+          const status = getNoteReviewStatus(note, now);
+          if (status.isDue) {
+            let stageJustFired = false;
+            status.dueStages.forEach(stage => {
+              const notifKey = `${note.id}:${stage.key}`;
+              if (!notifiedKeys.has(notifKey)) {
+                notifiedKeys.add(notifKey);
+                // Fire immediately for newly reached milestones
+                if (now - stage.dueAt < 20000) {
+                  newDueFound = true;
+                  stageJustFired = true;
+                  const title = deriveTitle(note);
+                  showToast(`复习提醒：「${title}」已到 ${stage.label} 节点`, 'warning');
+                  sendSystemNotification('双语笔记本 · 复习提醒', `「${title}」已到 ${stage.label} 复习时间，点击进入遮盖测试吧！`);
+                  note.lastRemindedAt = now;
+                  stateUpdated = true;
+                }
+              }
+            });
+
+            // 2-hour repeat reminder when user forgot to review overdue note
+            if (!stageJustFired && settings.repeatOverdueEnabled) {
+              const last = note.lastRemindedAt || 0;
+              if (now - last >= REPEAT_REMINDER_MS) {
+                repeatQueue.push(note);
+                note.lastRemindedAt = now;
+                stateUpdated = true;
+              }
+            }
+          }
+        });
+
+        if (repeatQueue.length > 0) {
+          newDueFound = true;
+          const firstTitle = deriveTitle(repeatQueue[0]);
+          const msg = repeatQueue.length === 1
+            ? `「${firstTitle}」仍未复习，已为您再次提醒`
+            : `您有 ${repeatQueue.length} 条笔记（如「${firstTitle}」）逾期未复习，请抽空巩固`;
+          showToast(`每2小时遗忘提醒：${msg}`, 'warning');
+          sendSystemNotification('双语笔记本 · 遗忘复习提醒', msg);
+        }
+
+        if (stateUpdated) {
+          saveToStorage();
+        }
+
+        renderSidebar();
+        if (activeNoteId) {
+          // Keep countdown & banner fresh without resetting textarea cursor
+          const note = notes.find(n => n.id === activeNoteId);
+          if (note) {
+            const status = getNoteReviewStatus(note, now);
+            if (status.isDue && reviewAlertBanner.classList.contains('hidden')) {
+              renderEditor();
+            } else if (newDueFound) {
+              renderEditor();
+            }
+          }
+        }
+      }
+
+      function updateNotifyButton() {
+        if (typeof Notification === 'undefined') {
+          notifyPermBtn.classList.add('hidden');
+          return;
+        }
+        if (Notification.permission === 'granted') {
+          notifyPermText.textContent = '系统提醒已开启';
+          notifyPermBtn.classList.add('text-emerald-700', 'bg-emerald-50');
+          notifyPermBtn.classList.remove('text-stone-600', 'bg-stone-100');
+        } else if (Notification.permission === 'denied') {
+          notifyPermText.textContent = '通知已被禁用';
+        } else {
+          notifyPermText.textContent = '开启系统提醒';
+        }
+      }
+
+      // Event Listeners
+      mobileMenuBtn.addEventListener('click', () => {
+        sidebar.classList.toggle('-translate-x-full');
+      });
+
+      newNoteHeaderBtn.addEventListener('click', startNewNote);
+      saveNoteBtn.addEventListener('click', handleSaveNote);
+      completeReviewBtn.addEventListener('click', handleCompleteReview);
+      deleteNoteBtn.addEventListener('click', handleDeleteNote);
+      cancelDeleteBtn.addEventListener('click', () => deleteModal.classList.add('hidden'));
+      confirmDeleteBtn.addEventListener('click', confirmDelete);
+
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        renderSidebar();
+      });
+
+      filterAllBtn.addEventListener('click', () => {
+        filterMode = 'all';
+        filterAllBtn.className = 'px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all';
+        filterDueBtn.className = 'px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all flex items-center gap-1';
+        renderSidebar();
+      });
+
+      filterDueBtn.addEventListener('click', () => {
+        filterMode = 'due';
+        filterDueBtn.className = 'px-2.5 py-1 rounded-md bg-white text-stone-900 shadow-sm transition-all flex items-center gap-1';
+        filterAllBtn.className = 'px-2.5 py-1 rounded-md text-stone-600 hover:text-stone-900 transition-all';
+        renderSidebar();
+      });
+
+      sortOrderBtn.addEventListener('click', () => {
+        sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
+        sortOrderText.textContent = sortOrder === 'desc' ? '最新优先' : '最早优先';
+        renderSidebar();
+      });
+
+      langSelect.addEventListener('change', () => {
+        foreignLangBadge.textContent = langSelect.value;
+      });
+
+      foreignTextarea.addEventListener('input', updateCharCounts);
+      nativeTextarea.addEventListener('input', updateCharCounts);
+
+      // Masking toggles
+      maskLeftBtn.addEventListener('click', () => {
+        maskMode = maskMode === 'left' ? 'none' : 'left';
+        applyMaskState();
+      });
+      maskRightBtn.addEventListener('click', () => {
+        maskMode = maskMode === 'right' ? 'none' : 'right';
+        applyMaskState();
+      });
+      maskNoneBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+
+      unmaskForeignBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+      unmaskNativeBtn.addEventListener('click', () => {
+        maskMode = 'none';
+        applyMaskState();
+      });
+
+      // Peek (press & hold or click)
+      function attachPeek(btn, overlay) {
+        const show = () => { overlay.style.opacity = '0.08'; };
+        const hide = () => { overlay.style.opacity = '1'; };
+        btn.addEventListener('mousedown', show);
+        btn.addEventListener('touchstart', show, { passive: true });
+        window.addEventListener('mouseup', hide);
+        window.addEventListener('touchend', hide);
+      }
+      attachPeek(peekForeignBtn, foreignMaskOverlay);
+      attachPeek(peekNativeBtn, nativeMaskOverlay);
+
+      notifyPermBtn.addEventListener('click', () => {
+        if (typeof Notification === 'undefined') return;
+        if (Notification.permission === 'default') {
+          Notification.requestPermission().then(() => {
+            updateNotifyButton();
+            if (Notification.permission === 'granted') {
+              showToast('已开启浏览器桌面复习提醒！', 'success');
+            }
+          });
+        } else if (Notification.permission === 'granted') {
+          showToast('系统复习提醒已处于开启状态', 'info');
+        } else {
+          showToast('请在浏览器地址栏设置中允许通知权限', 'warning');
+        }
+      });
+
+      installPhoneBtn.addEventListener('click', () => {
+        installModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      });
+      closeInstallModalBtn.addEventListener('click', () => {
+        installModal.classList.add('hidden');
+      });
+      installModal.addEventListener('click', (e) => {
+        if (e.target === installModal) installModal.classList.add('hidden');
+      });
+
+      repeatToggle.addEventListener('change', () => {
+        settings.repeatOverdueEnabled = repeatToggle.checked;
+        saveSettings();
+        renderEditor();
+        showToast(settings.repeatOverdueEnabled ? '已开启：逾期每 2 小时重复提醒' : '已关闭每 2 小时重复提醒', 'info');
+      });
+
+      soundToggle.addEventListener('change', () => {
+        settings.soundEnabled = soundToggle.checked;
+        saveSettings();
+        if (settings.soundEnabled) playGentleChime();
+      });
+
+      testNotifyBtn.addEventListener('click', () => {
+        const dueCount = notes.filter(n => getNoteReviewStatus(n, Date.now()).isDue).length;
+        const msg = dueCount > 0
+          ? `当前有 ${dueCount} 条待复习笔记，点击进入遮盖测试吧！`
+          : '通知功能正常！到达复习节点或逾期 2 小时后将自动提醒您。';
+        showToast(msg, 'warning');
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission().then(() => {
+            updateNotifyButton();
+            sendSystemNotification('双语笔记本 · 测试提醒', msg);
+          });
+        } else {
+          sendSystemNotification('双语笔记本 · 测试提醒', msg);
+        }
+      });
+
+      downloadHtmlBtn.addEventListener('click', () => {
+        try {
+          const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+          const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = '双语记忆笔记本.html';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('已下载独立 HTML 文件，可保存到手机或部署使用', 'success');
+        } catch (e) {
+          showToast('下载失败，请尝试使用浏览器保存页面', 'error');
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          checkDueReminders();
+        }
+      });
+
+      // Init
+      injectWebManifest();
+      loadSettings();
+      loadNotes();
+      if (notes.length > 0) {
+        activeNoteId = notes[0].id;
+      }
+      updateNotifyButton();
+      renderSidebar();
+      renderEditor();
+      liveClock.textContent = formatDateTime(Date.now()).slice(11);
+      checkDueReminders();
+      setInterval(checkDueReminders, 10000);
+    })();
+  </script>
+
+</body></html>
