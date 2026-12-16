@@ -549,6 +549,7 @@
       let settings = { repeatOverdueEnabled: true, soundEnabled: true };
       let syncConfig = { token: '', gistId: '', autoSync: true, lastSyncAt: null, deletedNotes: {} };
       let isSyncing = false;
+      let isEditorDirty = false;
 
       // DOM Elements
       const sidebar = document.getElementById('sidebar');
@@ -947,11 +948,20 @@
           syncConfig.lastSyncAt = Date.now();
           saveSyncConfig();
           updateSyncUI('ok');
-          if (!activeNoteId || !notes.find(n => n.id === activeNoteId)) {
+          if (activeNoteId && !notes.find(n => n.id === activeNoteId)) {
+            activeNoteId = notes.length > 0 ? notes[0].id : null;
+            isEditorDirty = false;
+          } else if (!activeNoteId && !isEditorDirty) {
             activeNoteId = notes.length > 0 ? notes[0].id : null;
           }
           renderSidebar();
-          renderEditor();
+          const isTypingNow = [noteTitleInput, foreignTextarea, nativeTextarea].includes(document.activeElement);
+          if (isEditorDirty || isTypingNow) {
+            const activeNote = notes.find(n => n.id === activeNoteId);
+            if (activeNote) renderReviewStatusOnly(activeNote);
+          } else {
+            renderEditor();
+          }
           if (!silent) showToast('多端同步成功！', 'success');
         } catch (err) {
           updateSyncUI('error', err.message || '同步失败');
@@ -1205,32 +1215,18 @@
         if (window.lucide) lucide.createIcons();
       }
 
-      function renderEditor() {
-        const note = notes.find(n => n.id === activeNoteId);
+      function updateSaveButtonLabel() {
+        const base = activeNoteId ? '保存修改' : '保存笔记';
+        saveNoteBtnText.textContent = isEditorDirty ? `${base} *` : base;
+      }
 
+      function renderReviewStatusOnly(note) {
         if (!note) {
-          // New note mode
-          saveNoteBtnText.textContent = '保存笔记';
-          deleteNoteBtn.classList.add('hidden');
           timelineStrip.classList.add('hidden');
           reviewAlertBanner.classList.add('hidden');
-          foreignLangBadge.textContent = langSelect.value;
-          updateCharCounts();
-          applyMaskState();
           return;
         }
-
-        // Existing note mode
-        saveNoteBtnText.textContent = '保存修改';
-        deleteNoteBtn.classList.remove('hidden');
         timelineStrip.classList.remove('hidden');
-
-        langSelect.value = note.language || '英语';
-        foreignLangBadge.textContent = langSelect.value;
-        noteTitleInput.value = note.title || '';
-        foreignTextarea.value = note.foreignText || '';
-        nativeTextarea.value = note.nativeText || '';
-
         savedTimeDisplay.textContent = formatDateTime(note.savedAt);
 
         const now = Date.now();
@@ -1285,9 +1281,37 @@
           milestonePills.appendChild(pill);
         });
 
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderEditor() {
+        const note = notes.find(n => n.id === activeNoteId);
+
+        if (!note) {
+          // New note mode
+          updateSaveButtonLabel();
+          deleteNoteBtn.classList.add('hidden');
+          timelineStrip.classList.add('hidden');
+          reviewAlertBanner.classList.add('hidden');
+          foreignLangBadge.textContent = langSelect.value;
+          updateCharCounts();
+          applyMaskState();
+          return;
+        }
+
+        // Existing note mode
+        updateSaveButtonLabel();
+        deleteNoteBtn.classList.remove('hidden');
+
+        langSelect.value = note.language || '英语';
+        foreignLangBadge.textContent = langSelect.value;
+        noteTitleInput.value = note.title || '';
+        foreignTextarea.value = note.foreignText || '';
+        nativeTextarea.value = note.nativeText || '';
+
+        renderReviewStatusOnly(note);
         updateCharCounts();
         applyMaskState();
-        if (window.lucide) lucide.createIcons();
       }
 
       function applyMaskState() {
@@ -1334,6 +1358,7 @@
       // Actions
       function startNewNote() {
         activeNoteId = null;
+        isEditorDirty = false;
         maskMode = 'none';
         noteTitleInput.value = '';
         foreignTextarea.value = '';
@@ -1348,6 +1373,7 @@
 
       function selectNote(id) {
         activeNoteId = id;
+        isEditorDirty = false;
         maskMode = 'none';
         renderSidebar();
         renderEditor();
@@ -1376,6 +1402,7 @@
               nativeText: nativeTextarea.value,
               updatedAt: Date.now()
             };
+            isEditorDirty = false;
             saveToStorage();
             renderSidebar();
             renderEditor();
@@ -1398,6 +1425,7 @@
         };
         notes.unshift(newNote);
         activeNoteId = newNote.id;
+        isEditorDirty = false;
         saveToStorage();
         renderSidebar();
         renderEditor();
@@ -1516,14 +1544,12 @@
 
         renderSidebar();
         if (activeNoteId) {
-          // Keep countdown & banner fresh without resetting textarea cursor
+          // Keep countdown & banner fresh without ever touching textarea value or cursor
           const note = notes.find(n => n.id === activeNoteId);
           if (note) {
             const status = getNoteReviewStatus(note, now);
-            if (status.isDue && reviewAlertBanner.classList.contains('hidden')) {
-              renderEditor();
-            } else if (newDueFound) {
-              renderEditor();
+            if ((status.isDue && reviewAlertBanner.classList.contains('hidden')) || newDueFound) {
+              renderReviewStatusOnly(note);
             }
           }
         }
@@ -1585,12 +1611,27 @@
         renderSidebar();
       });
 
+      function markDirty() {
+        if (!isEditorDirty) {
+          isEditorDirty = true;
+          updateSaveButtonLabel();
+        }
+      }
+
+      noteTitleInput.addEventListener('input', markDirty);
       langSelect.addEventListener('change', () => {
         foreignLangBadge.textContent = langSelect.value;
+        markDirty();
       });
 
-      foreignTextarea.addEventListener('input', updateCharCounts);
-      nativeTextarea.addEventListener('input', updateCharCounts);
+      foreignTextarea.addEventListener('input', () => {
+        updateCharCounts();
+        markDirty();
+      });
+      nativeTextarea.addEventListener('input', () => {
+        updateCharCounts();
+        markDirty();
+      });
 
       // Masking toggles
       maskLeftBtn.addEventListener('click', () => {
