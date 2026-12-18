@@ -234,6 +234,12 @@
             <span id="saveNoteBtnText">保存笔记</span>
           </button>
 
+          <button id="historyBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-stone-700 bg-stone-100 hover:bg-stone-200 border border-stone-200/80 transition-colors" title="查看并恢复上一次保存的记录">
+            <i data-lucide="history" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">历史记录</span>
+            <span id="historyCountBadge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">0</span>
+          </button>
+
           <button id="deleteNoteBtn" type="button" class="hidden p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors" title="删除笔记">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
@@ -327,6 +333,80 @@
         </div>
       </div>
     </main>
+  </div>
+
+  <!-- History & Restore Modal -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 bg-stone-900/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-stone-200 max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <i data-lucide="history" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-stone-900 truncate">历史保存记录</h3>
+            <p class="text-[11px] text-stone-500">每次修改保存会自动备份上一版（最多保留最近 10 条）</p>
+          </div>
+        </div>
+        <button id="closeHistoryModalBtn" type="button" class="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors shrink-0" aria-label="关闭">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="historyEmptyState" class="hidden py-14 px-6 text-center text-stone-400">
+        <div class="w-12 h-12 rounded-full bg-stone-100 mx-auto mb-3 flex items-center justify-center text-stone-400">
+          <i data-lucide="clock" class="w-5 h-5"></i>
+        </div>
+        <p class="text-sm font-medium text-stone-600 mb-1">暂无历史修改记录</p>
+        <p class="text-xs text-stone-400">当您修改并再次保存这条笔记后，之前的版本会自动保存在这里。</p>
+      </div>
+
+      <div id="historyContentArea" class="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden">
+        <!-- Snapshot List -->
+        <div id="historyList" class="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-stone-200 bg-stone-50/70 p-2.5 space-y-1.5 overflow-y-auto max-h-36 sm:max-h-none">
+          <!-- Rendered by JS -->
+        </div>
+
+        <!-- Snapshot Preview -->
+        <div class="flex-1 min-w-0 min-h-0 p-4 overflow-y-auto space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="historyPreviewLang" class="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium shrink-0">英语</span>
+              <h4 id="historyPreviewTitle" class="text-xs sm:text-sm font-semibold text-stone-900 truncate"></h4>
+            </div>
+            <span id="historyPreviewTime" class="text-[11px] text-stone-400 tabular-nums shrink-0"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="rounded-xl border border-stone-200 bg-stone-50/50 p-3">
+              <div class="text-[11px] font-semibold text-indigo-700 mb-1.5 flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                外语内容
+              </div>
+              <pre id="historyPreviewForeign" class="whitespace-pre-wrap break-words text-xs text-stone-800 font-sans leading-relaxed max-h-56 overflow-y-auto"></pre>
+            </div>
+            <div class="rounded-xl border border-stone-200 bg-stone-50/50 p-3">
+              <div class="text-[11px] font-semibold text-amber-700 mb-1.5 flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                母语内容
+              </div>
+              <pre id="historyPreviewNative" class="whitespace-pre-wrap break-words text-xs text-stone-800 font-sans leading-relaxed max-h-56 overflow-y-auto"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-stone-200 bg-stone-50/60 flex items-center justify-between gap-2 shrink-0">
+        <span class="text-[11px] text-stone-500 hidden sm:inline">恢复前会自动备份当前版本，可随时撤销</span>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="cancelHistoryBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-stone-600 hover:bg-stone-200/70 transition-colors">关闭</button>
+          <button id="restoreHistoryBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors shadow-sm">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span>恢复此版本</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Delete Confirmation Modal -->
@@ -524,6 +604,7 @@
       const SYNC_KEY = 'bilingual_ebbinghaus_sync_v1';
       const SYNC_FILENAME = 'bilingual-notebook-sync.json';
       const REPEAT_REMINDER_MS = 2 * 60 * 60 * 1000; // 2 hours
+      const MAX_HISTORY = 10;
 
       // Exact Spaced Repetition Intervals requested:
       // 10分钟, 1天, 3天, 7天, 14天, 30天, 60天, 90天
@@ -550,6 +631,7 @@
       let syncConfig = { token: '', gistId: '', autoSync: true, lastSyncAt: null, deletedNotes: {} };
       let isSyncing = false;
       let isEditorDirty = false;
+      let selectedHistoryIndex = 0;
 
       // DOM Elements
       const sidebar = document.getElementById('sidebar');
@@ -615,6 +697,20 @@
       const maskNoneBtn = document.getElementById('maskNoneBtn');
       const saveNoteBtn = document.getElementById('saveNoteBtn');
       const saveNoteBtnText = document.getElementById('saveNoteBtnText');
+      const historyBtn = document.getElementById('historyBtn');
+      const historyCountBadge = document.getElementById('historyCountBadge');
+      const historyModal = document.getElementById('historyModal');
+      const closeHistoryModalBtn = document.getElementById('closeHistoryModalBtn');
+      const cancelHistoryBtn = document.getElementById('cancelHistoryBtn');
+      const restoreHistoryBtn = document.getElementById('restoreHistoryBtn');
+      const historyEmptyState = document.getElementById('historyEmptyState');
+      const historyContentArea = document.getElementById('historyContentArea');
+      const historyList = document.getElementById('historyList');
+      const historyPreviewLang = document.getElementById('historyPreviewLang');
+      const historyPreviewTitle = document.getElementById('historyPreviewTitle');
+      const historyPreviewTime = document.getElementById('historyPreviewTime');
+      const historyPreviewForeign = document.getElementById('historyPreviewForeign');
+      const historyPreviewNative = document.getElementById('historyPreviewNative');
       const deleteNoteBtn = document.getElementById('deleteNoteBtn');
 
       const timelineStrip = document.getElementById('timelineStrip');
@@ -804,6 +900,33 @@
         }
       }
 
+      function mergeHistoryLists(a, b) {
+        const map = new Map();
+        const add = (list) => {
+          if (!Array.isArray(list)) return;
+          for (const h of list) {
+            if (!h) continue;
+            const key = `${h.savedAt || 0}|${h.title || ''}|${(h.foreignText || '').length}|${(h.nativeText || '').length}`;
+            if (!map.has(key)) map.set(key, h);
+          }
+        };
+        add(a);
+        add(b);
+        return Array.from(map.values())
+          .sort((x, y) => (y.savedAt || 0) - (x.savedAt || 0))
+          .slice(0, MAX_HISTORY);
+      }
+
+      function createHistorySnapshot(note) {
+        return {
+          savedAt: note.updatedAt || note.savedAt || Date.now(),
+          title: note.title || '',
+          language: note.language || '英语',
+          foreignText: note.foreignText || '',
+          nativeText: note.nativeText || ''
+        };
+      }
+
       function mergeNotesData(localList, localDeleted, remoteList, remoteDeleted) {
         const mergedDeleted = { ...(localDeleted || {}), ...(remoteDeleted || {}) };
         // Keep newest deletion timestamp per id
@@ -829,7 +952,8 @@
               const eUpdated = existing.updatedAt || existing.savedAt || 0;
               const stages = Array.from(new Set([...(existing.completedStages || []), ...(n.completedStages || [])]));
               const winner = nUpdated >= eUpdated ? n : existing;
-              byId.set(n.id, { ...winner, completedStages: stages, updatedAt: Math.max(eUpdated, nUpdated) });
+              const mergedHistory = mergeHistoryLists(existing.history, n.history);
+              byId.set(n.id, { ...winner, completedStages: stages, history: mergedHistory, updatedAt: Math.max(eUpdated, nUpdated) });
             }
           }
         };
@@ -948,14 +1072,20 @@
           syncConfig.lastSyncAt = Date.now();
           saveSyncConfig();
           updateSyncUI('ok');
-          if (activeNoteId && !notes.find(n => n.id === activeNoteId)) {
-            activeNoteId = notes.length > 0 ? notes[0].id : null;
-            isEditorDirty = false;
-          } else if (!activeNoteId && !isEditorDirty) {
-            activeNoteId = notes.length > 0 ? notes[0].id : null;
-          }
-          renderSidebar();
           const isTypingNow = [noteTitleInput, foreignTextarea, nativeTextarea].includes(document.activeElement);
+          if (activeNoteId && !notes.find(n => n.id === activeNoteId)) {
+            // Only switch to another note if user is not currently editing;
+            // otherwise treat their unsaved draft as a brand-new note so nothing gets overwritten.
+            if (isEditorDirty || isTypingNow) {
+              activeNoteId = null;
+              updateSaveButtonLabel();
+            } else {
+              activeNoteId = notes.length > 0 ? notes[0].id : null;
+              isEditorDirty = false;
+            }
+          }
+          // Never hijack New Note mode (activeNoteId === null) during background sync.
+          renderSidebar();
           if (isEditorDirty || isTypingNow) {
             const activeNote = notes.find(n => n.id === activeNoteId);
             if (activeNote) renderReviewStatusOnly(activeNote);
@@ -1290,6 +1420,7 @@
         if (!note) {
           // New note mode
           updateSaveButtonLabel();
+          historyBtn.classList.add('hidden');
           deleteNoteBtn.classList.add('hidden');
           timelineStrip.classList.add('hidden');
           reviewAlertBanner.classList.add('hidden');
@@ -1301,6 +1432,14 @@
 
         // Existing note mode
         updateSaveButtonLabel();
+        historyBtn.classList.remove('hidden');
+        const hCount = Array.isArray(note.history) ? note.history.length : 0;
+        if (hCount > 0) {
+          historyCountBadge.textContent = hCount;
+          historyCountBadge.classList.remove('hidden');
+        } else {
+          historyCountBadge.classList.add('hidden');
+        }
         deleteNoteBtn.classList.remove('hidden');
 
         langSelect.value = note.language || '英语';
@@ -1394,12 +1533,25 @@
         if (activeNoteId) {
           const idx = notes.findIndex(n => n.id === activeNoteId);
           if (idx !== -1) {
+            const prev = notes[idx];
+            const changed = (
+              (prev.title || '') !== title ||
+              (prev.language || '英语') !== language ||
+              (prev.foreignText || '') !== foreignTextarea.value ||
+              (prev.nativeText || '') !== nativeTextarea.value
+            );
+            const nextHistory = Array.isArray(prev.history) ? [...prev.history] : [];
+            if (changed) {
+              nextHistory.unshift(createHistorySnapshot(prev));
+              if (nextHistory.length > MAX_HISTORY) nextHistory.length = MAX_HISTORY;
+            }
             notes[idx] = {
-              ...notes[idx],
+              ...prev,
               title,
               language,
               foreignText: foreignTextarea.value,
               nativeText: nativeTextarea.value,
+              history: nextHistory,
               updatedAt: Date.now()
             };
             isEditorDirty = false;
@@ -1450,6 +1602,95 @@
         renderEditor();
         triggerAutoSync();
         showToast('已完成本轮复习记录！', 'success');
+      }
+
+      function openHistoryModal() {
+        const note = notes.find(n => n.id === activeNoteId);
+        if (!note) return;
+        selectedHistoryIndex = 0;
+        renderHistoryModal(note);
+        historyModal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderHistoryModal(note) {
+        const list = Array.isArray(note.history) ? note.history : [];
+        if (list.length === 0) {
+          historyEmptyState.classList.remove('hidden');
+          historyContentArea.classList.add('hidden');
+          restoreHistoryBtn.classList.add('hidden');
+          return;
+        }
+
+        historyEmptyState.classList.add('hidden');
+        historyContentArea.classList.remove('hidden');
+        restoreHistoryBtn.classList.remove('hidden');
+
+        if (selectedHistoryIndex >= list.length) selectedHistoryIndex = 0;
+
+        historyList.innerHTML = '';
+        list.forEach((snap, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isActive = idx === selectedHistoryIndex;
+          btn.className = `w-full text-left p-2.5 rounded-xl border transition-all ${
+            isActive
+              ? 'bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm'
+              : 'bg-transparent border-transparent hover:bg-white hover:border-stone-200'
+          }`;
+          const label = idx === 0 ? '上一次保存' : `第 ${idx + 1} 个历史版本`;
+          const preview = escapeHtml(((snap.foreignText || snap.nativeText || '').replace(/\s+/g, ' ').trim()).slice(0, 26) || '（空内容）');
+          btn.innerHTML = `
+            <div class="flex items-center justify-between gap-1.5 mb-0.5">
+              <span class="text-[11px] font-semibold ${idx === 0 ? 'text-amber-700' : 'text-stone-700'}">${label}</span>
+            </div>
+            <div class="text-[10px] text-stone-400 tabular-nums mb-1">${formatDateTime(snap.savedAt || Date.now())}</div>
+            <div class="text-[11px] text-stone-500 truncate">${preview}</div>
+          `;
+          btn.addEventListener('click', () => {
+            selectedHistoryIndex = idx;
+            renderHistoryModal(note);
+          });
+          historyList.appendChild(btn);
+        });
+
+        const activeSnap = list[selectedHistoryIndex];
+        historyPreviewLang.textContent = activeSnap.language || '英语';
+        historyPreviewTitle.textContent = activeSnap.title && activeSnap.title.trim() ? activeSnap.title.trim() : '无标题笔记';
+        historyPreviewTime.textContent = `记录时间：${formatDateTime(activeSnap.savedAt || Date.now())}`;
+        historyPreviewForeign.textContent = activeSnap.foreignText || '（未填写外语）';
+        historyPreviewNative.textContent = activeSnap.nativeText || '（未填写母语）';
+      }
+
+      function restoreSelectedHistory() {
+        const idx = notes.findIndex(n => n.id === activeNoteId);
+        if (idx === -1) return;
+        const note = notes[idx];
+        const list = Array.isArray(note.history) ? [...note.history] : [];
+        const snap = list[selectedHistoryIndex];
+        if (!snap) return;
+
+        // Save current version into history before restoring so restoring is reversible
+        list.unshift(createHistorySnapshot(note));
+        if (list.length > MAX_HISTORY) list.length = MAX_HISTORY;
+
+        notes[idx] = {
+          ...note,
+          title: snap.title || '',
+          language: snap.language || '英语',
+          foreignText: snap.foreignText || '',
+          nativeText: snap.nativeText || '',
+          history: list,
+          updatedAt: Date.now()
+        };
+
+        isEditorDirty = false;
+        historyModal.classList.add('hidden');
+        saveToStorage();
+        renderSidebar();
+        renderEditor();
+        triggerAutoSync();
+        showToast('已恢复到所选的历史保存记录！', 'success');
       }
 
       function handleDeleteNote() {
@@ -1582,6 +1823,13 @@
       newNoteHeaderBtn.addEventListener('click', startNewNote);
       saveNoteBtn.addEventListener('click', handleSaveNote);
       completeReviewBtn.addEventListener('click', handleCompleteReview);
+      historyBtn.addEventListener('click', openHistoryModal);
+      closeHistoryModalBtn.addEventListener('click', () => historyModal.classList.add('hidden'));
+      cancelHistoryBtn.addEventListener('click', () => historyModal.classList.add('hidden'));
+      restoreHistoryBtn.addEventListener('click', restoreSelectedHistory);
+      historyModal.addEventListener('click', (e) => {
+        if (e.target === historyModal) historyModal.classList.add('hidden');
+      });
       deleteNoteBtn.addEventListener('click', handleDeleteNote);
       cancelDeleteBtn.addEventListener('click', () => deleteModal.classList.add('hidden'));
       confirmDeleteBtn.addEventListener('click', confirmDelete);
